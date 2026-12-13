@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>実習メモ</title>
+  <!-- iPhone / Safari PWA設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="実習メモ">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 上部：ヘッダー＆フィルター -->
+    <header class="header">
+      <div class="header-top">
+        <h1 class="app-title">実習メモ <span id="memo-count" class="count-badge">0</span></h1>
+        <button id="clear-done-btn" class="text-btn danger" type="button" hidden>済を消去</button>
+      </div>
+
+      <div class="filter-bar">
+        <select id="filter-dept" class="dept-select" aria-label="診療科で絞り込み"></select>
+        <div id="filter-purpose" class="chip-scroll" role="group" aria-label="用途で絞り込み"></div>
+      </div>
+    </header>
+
+    <!-- 中央：メモ一覧 -->
+    <main class="main-area">
+      <ul id="memo-list" class="memo-list"></ul>
+      <div id="empty-state" class="empty-state" hidden>
+        <p>メモはありません</p>
+        <p class="empty-sub">下の入力欄から素早く記録できます</p>
+      </div>
+    </main>
+
+    <!-- 下部：片手入力エリア -->
+    <footer class="composer">
+      <div class="composer-tags">
+        <div class="dept-picker-wrap">
+          <select id="input-dept" class="dept-select compact" aria-label="診療科を選択"></select>
+          <button id="add-dept-btn" class="icon-btn" type="button" title="診療科を追加" aria-label="診療科を追加">＋</button>
+        </div>
+        <div id="input-purpose" class="chip-scroll" role="radiogroup" aria-label="用途を選択"></div>
+      </div>
+
+      <form id="memo-form" class="composer-form">
+        <textarea
+          id="memo-input"
+          class="memo-input"
+          rows="1"
+          placeholder="メモを入力（患者個人情報は入力しない）"
+          autocomplete="off"
+        ></textarea>
+        <button id="submit-btn" class="submit-btn" type="submit" disabled>保存</button>
+      </form>
+    </footer>
+  </div>
+
+  <!-- 編集用モーダル -->
+  <dialog id="edit-dialog" class="edit-dialog">
+    <form id="edit-form" method="dialog">
+      <h2 class="dialog-title">メモを編集</h2>
+      <textarea id="edit-textarea" class="edit-textarea" rows="4"></textarea>
+      <div class="dialog-actions">
+        <button id="edit-cancel-btn" class="dialog-btn" type="button">キャンセル</button>
+        <button class="dialog-btn primary" type="submit">更新</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Undo用トースト -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toast-message"></span>
+    <button id="toast-undo-btn" class="toast-undo" type="button" hidden>元に戻す</button>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
