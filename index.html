@@ -64,6 +64,10 @@
   <dialog id="edit-dialog" class="edit-dialog">
     <form id="edit-form" method="dialog">
       <h2 class="dialog-title">メモを編集</h2>
+      <div class="edit-tags">
+        <select id="edit-dept" class="dept-select compact" aria-label="診療科を変更"></select>
+        <div id="edit-purpose" class="chip-scroll" role="radiogroup" aria-label="用途を変更"></div>
+      </div>
       <textarea id="edit-textarea" class="edit-textarea" rows="5"></textarea>
       <div class="dialog-actions">
         <button id="edit-cancel-btn" class="dialog-btn" type="button">キャンセル</button>
