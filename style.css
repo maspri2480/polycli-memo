@@ -46,7 +46,7 @@ html, body {
 .header {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
   flex-shrink: 0;
 }
 
@@ -54,34 +54,34 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .app-title {
   margin: 0;
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 700;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .count-badge {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   background: var(--bg);
   color: var(--text-sub);
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
 }
 
 .text-btn {
   border: none;
   background: none;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -92,7 +92,7 @@ html, body {
 .filter-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 /* 診療科セレクト＆チップ */
@@ -100,23 +100,23 @@ html, body {
   appearance: none;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px;
-  font-size: 14px;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text);
-  max-width: 110px;
+  max-width: 130px;
   flex-shrink: 0;
 }
 
 .dept-select.compact {
-  font-size: 13px;
-  padding: 5px 8px;
+  font-size: 15px;
+  padding: 7px 10px;
 }
 
 .chip-scroll {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
@@ -131,9 +131,9 @@ html, body {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-sub);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  padding: 5px 10px;
+  padding: 7px 13px;
   border-radius: 999px;
   white-space: nowrap;
   cursor: pointer;
@@ -168,7 +168,7 @@ html, body {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 10px 12px 16px;
+  padding: 14px 14px 20px;
 }
 
 .memo-list {
@@ -177,17 +177,17 @@ html, body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .memo-card {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 10px 12px;
+  border-radius: 14px;
+  padding: 14px;
   transition: opacity 0.15s ease;
 }
 
@@ -197,14 +197,14 @@ html, body {
 }
 
 .check-btn {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   margin-top: 2px;
   border-radius: 50%;
   border: 2px solid #c4c7cc;
   background: transparent;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -228,15 +228,15 @@ html, body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .badge {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
+  padding: 3px 9px;
+  border-radius: 7px;
 }
 
 .badge.dept {
@@ -250,15 +250,15 @@ html, body {
 .badge.purpose-question { background: var(--tag-question-bg); color: var(--tag-question-fg); }
 
 .memo-time {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--text-sub);
   margin-left: auto;
 }
 
 .memo-text {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.45;
+  font-size: 17px;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -271,9 +271,9 @@ html, body {
   border: none;
   background: transparent;
   color: #9aa0a6;
-  font-size: 18px;
+  font-size: 22px;
   line-height: 1;
-  padding: 4px 6px;
+  padding: 4px 8px;
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -281,49 +281,49 @@ html, body {
 .empty-state {
   text-align: center;
   color: var(--text-sub);
-  padding: 48px 16px;
+  padding: 56px 16px;
 }
 
 .empty-state p {
   margin: 0;
-  font-size: 15px;
+  font-size: 17px;
 }
 
 .empty-sub {
-  margin-top: 6px !important;
-  font-size: 13px !important;
+  margin-top: 8px !important;
+  font-size: 14px !important;
 }
 
 /* 下部入力エリア */
 .composer {
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
   flex-shrink: 0;
 }
 
 .composer-tags {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
 .dept-picker-wrap {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .icon-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
   display: grid;
   place-items: center;
@@ -334,21 +334,21 @@ html, body {
 .composer-form {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 10px;
 }
 
-/* iPhone自動ズーム防止のため16px必須 */
+/* iPhone自動ズーム防止のため16px以上必須 */
 .memo-input {
   flex: 1;
-  font-size: 16px;
-  line-height: 1.4;
-  padding: 9px 12px;
+  font-size: 17px;
+  line-height: 1.45;
+  padding: 11px 14px;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--bg);
   color: var(--text);
   resize: none;
-  max-height: 120px;
+  max-height: 140px;
   font-family: inherit;
 }
 
@@ -359,13 +359,13 @@ html, body {
 }
 
 .submit-btn {
-  height: 40px;
-  padding: 0 16px;
+  height: 44px;
+  padding: 0 18px;
   border: none;
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--primary);
   color: #ffffff;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
   flex-shrink: 0;
@@ -378,11 +378,11 @@ html, body {
 
 /* 編集ダイアログ */
 .edit-dialog {
-  width: calc(100% - 32px);
-  max-width: 480px;
+  width: calc(100% - 28px);
+  max-width: 500px;
   border: none;
-  border-radius: 14px;
-  padding: 16px;
+  border-radius: 16px;
+  padding: 18px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
 }
 
@@ -391,17 +391,17 @@ html, body {
 }
 
 .dialog-title {
-  margin: 0 0 10px;
-  font-size: 16px;
+  margin: 0 0 12px;
+  font-size: 18px;
 }
 
 .edit-textarea {
   width: 100%;
-  font-size: 16px;
-  line-height: 1.45;
-  padding: 10px;
+  font-size: 17px;
+  line-height: 1.55;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   font-family: inherit;
   resize: vertical;
 }
@@ -409,17 +409,17 @@ html, body {
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 10px;
+  margin-top: 14px;
 }
 
 .dialog-btn {
   border: none;
   background: var(--bg);
   color: var(--text);
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 14px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -433,16 +433,16 @@ html, body {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(116px + env(safe-area-inset-bottom));
+  bottom: calc(134px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   background: rgba(28, 30, 33, 0.92);
   color: #ffffff;
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 15px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   z-index: 100;
   white-space: nowrap;
@@ -456,7 +456,7 @@ html, body {
   border: none;
   background: none;
   color: #6ab0ff;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
   padding: 0;
