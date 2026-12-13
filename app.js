@@ -20,7 +20,6 @@
   let memos = loadJSON(STORAGE_KEYS.memos, []);
   let depts = loadJSON(STORAGE_KEYS.depts, DEFAULT_DEPTS);
 
-  // 初回バージョンの初期診療科6件が保存されている場合は自動整理
   if (!localStorage.getItem(STORAGE_KEYS.deptCleaned)) {
     depts = depts.filter((d) => !REMOVED_INITIAL_DEPTS.includes(d));
     if (depts.length === 0) depts = ['共通'];
@@ -35,6 +34,7 @@
   let filterDept = 'ALL';
   let filterPurpose = 'ALL';
   let editingMemoId = null;
+  let editingPurpose = PURPOSES[0].id;
 
   // Undo用バックアップ
   let undoBackup = null;
@@ -57,6 +57,8 @@
 
   const elEditDialog = document.getElementById('edit-dialog');
   const elEditForm = document.getElementById('edit-form');
+  const elEditDept = document.getElementById('edit-dept');
+  const elEditPurpose = document.getElementById('edit-purpose');
   const elEditTextarea = document.getElementById('edit-textarea');
   const elEditCancelBtn = document.getElementById('edit-cancel-btn');
 
@@ -123,7 +125,6 @@
     elMemoInput.style.height = 'auto';
     elSubmitBtn.disabled = true;
 
-    // フィルター中で新規メモが見えない場合は解除して混乱を防ぐ
     if (filterDept !== 'ALL' && filterDept !== newMemo.dept) {
       filterDept = 'ALL';
       elFilterDept.value = 'ALL';
@@ -159,6 +160,8 @@
       const target = memos.find((m) => m.id === editingMemoId);
       if (target) {
         target.text = updated;
+        target.dept = elEditDept.value;
+        target.purpose = editingPurpose;
         saveMemos();
         renderMemos();
       }
@@ -179,7 +182,6 @@
   // --- 描画関数 ---
 
   function renderDeptSelects() {
-    // フィルター用
     elFilterDept.innerHTML = '';
     const allOpt = document.createElement('option');
     allOpt.value = 'ALL';
@@ -194,7 +196,6 @@
     });
     elFilterDept.value = filterDept;
 
-    // 入力用
     elInputDept.innerHTML = '';
     depts.forEach((d) => {
       const opt = document.createElement('option');
@@ -239,6 +240,22 @@
     });
   }
 
+  function renderEditPurposeChips() {
+    elEditPurpose.innerHTML = '';
+    PURPOSES.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip' + (editingPurpose === p.id ? ' active' : '');
+      btn.dataset.purpose = p.id;
+      btn.textContent = p.label;
+      btn.addEventListener('click', () => {
+        editingPurpose = p.id;
+        renderEditPurposeChips();
+      });
+      elEditPurpose.appendChild(btn);
+    });
+  }
+
   function renderMemos() {
     const filtered = memos.filter((m) => {
       const matchDept = filterDept === 'ALL' || m.dept === filterDept;
@@ -246,7 +263,6 @@
       return matchDept && matchPurpose;
     });
 
-    // 未確認を上に、確認済みを下に並べる（同じ状態内は新しい順）
     filtered.sort((a, b) => {
       if (a.done !== b.done) return a.done ? 1 : -1;
       return b.createdAt - a.createdAt;
@@ -331,6 +347,20 @@
 
   function openEdit(memo) {
     editingMemoId = memo.id;
+    editingPurpose = memo.purpose;
+
+    elEditDept.innerHTML = '';
+    const deptOptions = depts.includes(memo.dept) ? depts : [memo.dept, ...depts];
+    deptOptions.forEach((d) => {
+      const opt = document.createElement('option');
+      opt.value = d;
+      opt.textContent = d;
+      elEditDept.appendChild(opt);
+    });
+    elEditDept.value = memo.dept;
+
+    renderEditPurposeChips();
+
     elEditTextarea.value = memo.text;
     elEditDialog.showModal();
     requestAnimationFrame(() => {
