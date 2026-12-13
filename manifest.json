@@ -1,0 +1,10 @@
+{
+  "name": "実習メモ",
+  "short_name": "実習メモ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#ffffff",
+  "lang": "ja"
+}
