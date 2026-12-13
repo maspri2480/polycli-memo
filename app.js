@@ -3,6 +3,7 @@
     memos: 'polycli_memos_v1',
     depts: 'polycli_depts_v1',
     lastDept: 'polycli_last_dept_v1',
+    deptCleaned: 'polycli_dept_cleaned_v1',
   };
 
   const PURPOSES = [
@@ -12,11 +13,21 @@
     { id: 'question', label: '質問' },
   ];
 
-  const DEFAULT_DEPTS = ['共通', '内科', '外科', '小児科', '産婦人科', '精神科', '救急'];
+  const DEFAULT_DEPTS = ['共通'];
+  const REMOVED_INITIAL_DEPTS = ['内科', '外科', '小児科', '産婦人科', '精神科', '救急'];
 
   // 状態
   let memos = loadJSON(STORAGE_KEYS.memos, []);
   let depts = loadJSON(STORAGE_KEYS.depts, DEFAULT_DEPTS);
+
+  // 初回バージョンの初期診療科6件が保存されている場合は自動整理
+  if (!localStorage.getItem(STORAGE_KEYS.deptCleaned)) {
+    depts = depts.filter((d) => !REMOVED_INITIAL_DEPTS.includes(d));
+    if (depts.length === 0) depts = ['共通'];
+    saveJSON(STORAGE_KEYS.depts, depts);
+    localStorage.setItem(STORAGE_KEYS.deptCleaned, '1');
+  }
+
   let selectedInputDept = localStorage.getItem(STORAGE_KEYS.lastDept) || depts[0];
   if (!depts.includes(selectedInputDept)) selectedInputDept = depts[0];
 
@@ -322,13 +333,18 @@
     editingMemoId = memo.id;
     elEditTextarea.value = memo.text;
     elEditDialog.showModal();
+    requestAnimationFrame(() => {
+      elEditTextarea.focus();
+      const len = elEditTextarea.value.length;
+      elEditTextarea.setSelectionRange(len, len);
+    });
   }
 
   // --- ユーティリティ ---
 
   function autoResize(el) {
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+    el.style.height = Math.min(el.scrollHeight, 140) + 'px';
   }
 
   function formatTime(ts) {
