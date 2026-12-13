@@ -1,4 +1,4 @@
-const CACHE_NAME = 'polycli-memo-v2';
+const CACHE_NAME = 'polycli-memo-v3';
 const ASSETS = [
   './',
   './index.html',
