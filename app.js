@@ -170,6 +170,7 @@
     selectedInputCategory = categories[0];
     localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
 
+    syncInputCategoryWithFilter();
     renderCategoryControls();
     renderMemos();
   });
@@ -361,7 +362,6 @@
 
     saveUndoSnapshot();
 
-    // カテゴリの統合
     const incomingCats = Array.isArray(parsed.categories)
       ? parsed.categories.filter((c) => typeof c === 'string' && c.trim())
       : [];
@@ -383,7 +383,6 @@
     if (mode === 'replace') {
       memos = importedMemos;
     } else {
-      // 追加・更新（同じIDは更新し、新規IDは先頭側へ追加）
       const map = new Map(memos.map((m) => [m.id, m]));
       const newlyAdded = [];
 
@@ -409,6 +408,7 @@
     }
 
     saveMemos();
+    syncInputCategoryWithFilter();
     renderCategoryControls();
     renderMemos();
     elSyncDialog.close();
@@ -434,6 +434,17 @@
   });
 
   // --- UI更新ヘルパー ---
+
+  function syncInputCategoryWithFilter() {
+    if (selectedFilterCategories.size !== 1) return;
+    const [onlyCat] = selectedFilterCategories;
+    if (!categories.includes(onlyCat)) return;
+
+    selectedInputCategory = onlyCat;
+    localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    elInputCategory.value = selectedInputCategory;
+    updateDeleteCategoryBtn();
+  }
 
   function updateInputDueUI() {
     if (selectedInputDueDate) {
@@ -511,6 +522,7 @@
         } else {
           selectedFilterCategories.add(cat);
         }
+        syncInputCategoryWithFilter();
         renderFilterCategoryChips();
         renderMemos();
       });
