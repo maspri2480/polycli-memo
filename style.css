@@ -7,15 +7,13 @@
   --primary: #0066cc;
   --danger: #d93025;
 
-  /* 用途タグカラー */
-  --tag-lookup-bg: #e8f0fe;
-  --tag-lookup-fg: #1967d2;
-  --tag-pearl-bg: #e6f4ea;
-  --tag-pearl-fg: #137333;
-  --tag-task-bg: #fef7e0;
-  --tag-task-fg: #b06000;
-  --tag-question-bg: #f3e8fd;
-  --tag-question-fg: #7627bb;
+  /* 優先順位カラー */
+  --prio-high-bg: #fce8e6;
+  --prio-high-fg: #c5221f;
+  --prio-med-bg: #fef7e0;
+  --prio-med-fg: #b06000;
+  --prio-low-bg: #e8f0fe;
+  --prio-low-fg: #1967d2;
 }
 
 * {
@@ -89,38 +87,13 @@ html, body {
   color: var(--danger);
 }
 
-.filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-/* 診療科セレクト＆チップ */
-.dept-select {
-  appearance: none;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 8px 12px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-  max-width: 130px;
-  flex-shrink: 0;
-}
-
-.dept-select.compact {
-  font-size: 15px;
-  padding: 7px 10px;
-}
-
+/* カテゴリフィルターチップ */
 .chip-scroll {
   display: flex;
   gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
-  flex: 1;
 }
 
 .chip-scroll::-webkit-scrollbar {
@@ -133,11 +106,12 @@ html, body {
   color: var(--text-sub);
   font-size: 15px;
   font-weight: 600;
-  padding: 7px 13px;
+  padding: 7px 14px;
   border-radius: 999px;
   white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 .chip.active {
@@ -146,21 +120,42 @@ html, body {
   color: #ffffff;
 }
 
-.chip.active[data-purpose="lookup"] {
-  background: var(--tag-lookup-fg);
-  border-color: var(--tag-lookup-fg);
+/* 優先順位チップ */
+.priority-group {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
-.chip.active[data-purpose="pearl"] {
-  background: var(--tag-pearl-fg);
-  border-color: var(--tag-pearl-fg);
+
+.prio-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-sub);
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
 }
-.chip.active[data-purpose="task"] {
-  background: var(--tag-task-fg);
-  border-color: var(--tag-task-fg);
+
+.prio-chip.active[data-priority="high"] {
+  background: var(--prio-high-fg);
+  border-color: var(--prio-high-fg);
+  color: #ffffff;
 }
-.chip.active[data-purpose="question"] {
-  background: var(--tag-question-fg);
-  border-color: var(--tag-question-fg);
+
+.prio-chip.active[data-priority="medium"] {
+  background: var(--prio-med-fg);
+  border-color: var(--prio-med-fg);
+  color: #ffffff;
+}
+
+.prio-chip.active[data-priority="low"] {
+  background: var(--prio-low-fg);
+  border-color: var(--prio-low-fg);
+  color: #ffffff;
 }
 
 /* メモ一覧 */
@@ -183,17 +178,27 @@ html, body {
 .memo-card {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px;
-  transition: opacity 0.15s ease;
+  padding: 14px 10px 14px 14px;
+  transition: opacity 0.15s ease, box-shadow 0.15s ease;
+  user-select: none;
 }
 
 .memo-card.done {
   opacity: 0.55;
   background: #fafafa;
+}
+
+.memo-card.dragging {
+  opacity: 0.92;
+  background: #f0f7ff;
+  border-color: var(--primary);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.14);
+  position: relative;
+  z-index: 10;
 }
 
 .check-btn {
@@ -239,15 +244,25 @@ html, body {
   border-radius: 7px;
 }
 
-.badge.dept {
+.badge.cat {
   background: #eceef2;
   color: #3c4043;
 }
 
-.badge.purpose-lookup { background: var(--tag-lookup-bg); color: var(--tag-lookup-fg); }
-.badge.purpose-pearl { background: var(--tag-pearl-bg); color: var(--tag-pearl-fg); }
-.badge.purpose-task { background: var(--tag-task-bg); color: var(--tag-task-fg); }
-.badge.purpose-question { background: var(--tag-question-bg); color: var(--tag-question-fg); }
+.badge.prio-high {
+  background: var(--prio-high-bg);
+  color: var(--prio-high-fg);
+}
+
+.badge.prio-medium {
+  background: var(--prio-med-bg);
+  color: var(--prio-med-fg);
+}
+
+.badge.prio-low {
+  background: var(--prio-low-bg);
+  color: var(--prio-low-fg);
+}
 
 .memo-time {
   font-size: 13px;
@@ -261,10 +276,35 @@ html, body {
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+  user-select: text;
 }
 
 .memo-card.done .memo-text {
   text-decoration: line-through;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.drag-handle {
+  border: none;
+  background: transparent;
+  color: #80868b;
+  font-size: 18px;
+  letter-spacing: -2px;
+  line-height: 1;
+  padding: 6px 8px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+  color: var(--primary);
 }
 
 .delete-btn {
@@ -273,9 +313,8 @@ html, body {
   color: #9aa0a6;
   font-size: 22px;
   line-height: 1;
-  padding: 4px 8px;
+  padding: 4px 6px;
   cursor: pointer;
-  flex-shrink: 0;
 }
 
 .empty-state {
@@ -305,15 +344,27 @@ html, body {
 .composer-tags {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 10px;
 }
 
-.dept-picker-wrap {
+.cat-picker-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cat-select {
+  appearance: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  max-width: 125px;
 }
 
 .icon-btn {
@@ -329,6 +380,17 @@ html, body {
   place-items: center;
   cursor: pointer;
   padding: 0;
+  flex-shrink: 0;
+}
+
+.icon-btn.subtle {
+  color: var(--text-sub);
+  font-size: 16px;
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .composer-form {
