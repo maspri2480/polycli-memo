@@ -1,6 +1,6 @@
 {
-  "name": "実習メモ",
-  "short_name": "実習メモ",
+  "name": "タスクメモ",
+  "short_name": "タスクメモ",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
