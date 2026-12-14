@@ -19,7 +19,10 @@
     <header class="header">
       <div class="header-top">
         <h1 class="app-title">タスクメモ <span id="memo-count" class="count-badge">0</span></h1>
-        <button id="clear-done-btn" class="text-btn danger" type="button" hidden>済を消去</button>
+        <div class="header-actions">
+          <button id="clear-done-btn" class="text-btn danger" type="button" hidden>済を消去</button>
+          <button id="sync-btn" class="text-btn primary" type="button">同期</button>
+        </div>
       </div>
 
       <div id="filter-category" class="chip-scroll" role="group" aria-label="カテゴリで絞り込み（複数選択可）"></div>
@@ -105,6 +108,56 @@
         <button class="dialog-btn primary" type="submit">更新</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- 同期（書き出し・取り込み）モーダル -->
+  <dialog id="sync-dialog" class="edit-dialog">
+    <div class="sync-container">
+      <div class="sync-header">
+        <h2 class="dialog-title">端末間のデータ受け渡し</h2>
+        <button id="sync-close-btn" class="icon-btn subtle" type="button" aria-label="閉じる">×</button>
+      </div>
+
+      <section class="sync-section">
+        <h3 class="sync-subtitle">1. この端末のタスクを書き出す</h3>
+        <p class="sync-desc">コピー後、もう片方の端末（iPhone / iPad）で貼り付けて取り込めます。</p>
+        <button id="sync-export-btn" class="sync-copy-btn" type="button">タスクデータをコピー</button>
+        <p id="sync-export-status" class="sync-status" hidden></p>
+      </section>
+
+      <hr class="sync-divider">
+
+      <section class="sync-section">
+        <h3 class="sync-subtitle">2. 他の端末から取り込む</h3>
+        <div class="sync-textarea-wrap">
+          <textarea
+            id="sync-import-textarea"
+            class="sync-textarea"
+            rows="3"
+            placeholder="ここにコピーしたデータを貼り付け"
+          ></textarea>
+          <button id="sync-paste-btn" class="quick-due-btn compact" type="button">クリップボードから貼付</button>
+        </div>
+
+        <div class="sync-mode-group" role="radiogroup" aria-label="取り込み方法">
+          <label class="sync-mode-option">
+            <input type="radio" name="sync-mode" value="merge" checked>
+            <span>追加・更新（既存を残す）</span>
+          </label>
+          <label class="sync-mode-option">
+            <input type="radio" name="sync-mode" value="replace">
+            <span>すべて上書き</span>
+          </label>
+        </div>
+
+        <p id="sync-import-error" class="sync-error" hidden></p>
+
+        <div class="dialog-actions">
+          <button id="sync-cancel-btn" class="dialog-btn" type="button">閉じる</button>
+          <button id="sync-import-btn" class="dialog-btn primary" type="button" disabled>取り込む</button>
+        </div>
+      </section>
+    </div>
   </dialog>
 
   <!-- Undo用トースト -->
