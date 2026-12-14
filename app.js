@@ -14,13 +14,21 @@
   const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
   const DEFAULT_CATEGORIES = ['一般'];
 
+  function sanitizeMemo(m, fallbackIdx = 0) {
+    return {
+      id: typeof m.id === 'string' && m.id ? m.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      text: typeof m.text === 'string' ? m.text : '',
+      dept: typeof m.dept === 'string' && m.dept.trim() ? m.dept.trim() : '一般',
+      priority: ['high', 'medium', 'low'].includes(m.priority) ? m.priority : 'medium',
+      dueDate: typeof m.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate) ? m.dueDate : null,
+      done: Boolean(m.done),
+      order: typeof m.order === 'number' ? m.order : fallbackIdx,
+      createdAt: typeof m.createdAt === 'number' ? m.createdAt : Date.now(),
+    };
+  }
+
   // 状態読み込み＆マイグレーション
-  let memos = loadJSON(STORAGE_KEYS.memos, []).map((m, idx) => ({
-    ...m,
-    priority: ['high', 'medium', 'low'].includes(m.priority) ? m.priority : 'medium',
-    dueDate: typeof m.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate) ? m.dueDate : null,
-    order: typeof m.order === 'number' ? m.order : idx,
-  }));
+  let memos = loadJSON(STORAGE_KEYS.memos, []).map((m, idx) => sanitizeMemo(m, idx));
 
   let categories = loadJSON(STORAGE_KEYS.categories, DEFAULT_CATEGORIES);
   if (!Array.isArray(categories) || categories.length === 0) {
@@ -33,7 +41,7 @@
   }
 
   let selectedInputPriority = 'medium';
-  let selectedInputDueDate = null; // "YYYY-MM-DD" or null
+  let selectedInputDueDate = null;
   let selectedFilterCategories = new Set();
 
   let editingMemoId = null;
@@ -47,6 +55,7 @@
   // DOM要素
   const elCount = document.getElementById('memo-count');
   const elClearDoneBtn = document.getElementById('clear-done-btn');
+  const elSyncBtn = document.getElementById('sync-btn');
   const elFilterCategory = document.getElementById('filter-category');
   const elMemoList = document.getElementById('memo-list');
   const elEmptyState = document.getElementById('empty-state');
@@ -73,6 +82,17 @@
   const elEditDueClear = document.getElementById('edit-due-clear');
   const elEditTextarea = document.getElementById('edit-textarea');
   const elEditCancelBtn = document.getElementById('edit-cancel-btn');
+
+  // 同期モーダル要素
+  const elSyncDialog = document.getElementById('sync-dialog');
+  const elSyncCloseBtn = document.getElementById('sync-close-btn');
+  const elSyncCancelBtn = document.getElementById('sync-cancel-btn');
+  const elSyncExportBtn = document.getElementById('sync-export-btn');
+  const elSyncExportStatus = document.getElementById('sync-export-status');
+  const elSyncImportTextarea = document.getElementById('sync-import-textarea');
+  const elSyncPasteBtn = document.getElementById('sync-paste-btn');
+  const elSyncImportError = document.getElementById('sync-import-error');
+  const elSyncImportBtn = document.getElementById('sync-import-btn');
 
   const elToast = document.getElementById('toast');
   const elToastMsg = document.getElementById('toast-message');
@@ -184,7 +204,6 @@
     elMemoInput.style.height = 'auto';
     elSubmitBtn.disabled = true;
 
-    // 締切選択は1回ごとにリセット（次のタスクに誤って付かないようにする）
     selectedInputDueDate = null;
     updateInputDueUI();
     elDueQuickBar.hidden = true;
@@ -202,7 +221,7 @@
     const doneCount = memos.filter((m) => m.done).length;
     if (doneCount === 0) return;
 
-    undoBackup = JSON.parse(JSON.stringify(memos));
+    saveUndoSnapshot();
     memos = memos.filter((m) => !m.done);
     saveMemos();
     renderMemos();
@@ -253,11 +272,163 @@
     elEditDialog.close();
   });
 
+  // --- 同期（書き出し・取り込み）イベント ---
+
+  elSyncBtn.addEventListener('click', () => {
+    elSyncExportStatus.hidden = true;
+    elSyncImportError.hidden = true;
+    elSyncImportTextarea.value = '';
+    elSyncImportBtn.disabled = true;
+    elSyncDialog.showModal();
+  });
+
+  elSyncCloseBtn.addEventListener('click', () => elSyncDialog.close());
+  elSyncCancelBtn.addEventListener('click', () => elSyncDialog.close());
+
+  elSyncExportBtn.addEventListener('click', async () => {
+    const payload = JSON.stringify({
+      app: 'task-memo',
+      version: 1,
+      exportedAt: Date.now(),
+      categories,
+      memos,
+    });
+
+    const ok = await copyTextToClipboard(payload);
+    if (ok) {
+      elSyncExportStatus.textContent = `✓ ${memos.length}件のタスクをコピーしました`;
+      elSyncExportStatus.hidden = false;
+    } else {
+      elSyncExportStatus.textContent = 'コピーに失敗しました。ブラウザの権限を確認してください。';
+      elSyncExportStatus.hidden = false;
+    }
+  });
+
+  elSyncImportTextarea.addEventListener('input', () => {
+    elSyncImportError.hidden = true;
+    elSyncImportBtn.disabled = elSyncImportTextarea.value.trim().length === 0;
+  });
+
+  elSyncPasteBtn.addEventListener('click', async () => {
+    elSyncImportError.hidden = true;
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      elSyncImportError.textContent = '上の入力欄を長押しして「ペースト」してください。';
+      elSyncImportError.hidden = false;
+      elSyncImportTextarea.focus();
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        elSyncImportTextarea.value = text;
+        elSyncImportBtn.disabled = text.trim().length === 0;
+      } else {
+        elSyncImportError.textContent = 'クリップボードが空です。';
+        elSyncImportError.hidden = false;
+      }
+    } catch {
+      elSyncImportError.textContent = '上の入力欄を長押しして「ペースト」してください。';
+      elSyncImportError.hidden = false;
+      elSyncImportTextarea.focus();
+    }
+  });
+
+  elSyncImportBtn.addEventListener('click', () => {
+    const raw = elSyncImportTextarea.value.trim();
+    if (!raw) return;
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      elSyncImportError.textContent = 'データ形式が正しくありません。書き出した全文を貼り付けてください。';
+      elSyncImportError.hidden = false;
+      return;
+    }
+
+    if (!parsed || !Array.isArray(parsed.memos)) {
+      elSyncImportError.textContent = 'タスクデータが見つかりません。';
+      elSyncImportError.hidden = false;
+      return;
+    }
+
+    const importedMemos = parsed.memos
+      .filter((m) => m && typeof m.text === 'string' && m.text.trim().length > 0)
+      .map((m, idx) => sanitizeMemo(m, idx));
+
+    const modeEl = elSyncDialog.querySelector('input[name="sync-mode"]:checked');
+    const mode = modeEl ? modeEl.value : 'merge';
+
+    saveUndoSnapshot();
+
+    // カテゴリの統合
+    const incomingCats = Array.isArray(parsed.categories)
+      ? parsed.categories.filter((c) => typeof c === 'string' && c.trim())
+      : [];
+    const memoCats = importedMemos.map((m) => m.dept);
+    const mergedCatSet = new Set(
+      mode === 'replace'
+        ? [...incomingCats, ...memoCats]
+        : [...categories, ...incomingCats, ...memoCats]
+    );
+    if (mergedCatSet.size === 0) mergedCatSet.add('一般');
+    categories = Array.from(mergedCatSet);
+    saveJSON(STORAGE_KEYS.categories, categories);
+
+    if (!categories.includes(selectedInputCategory)) {
+      selectedInputCategory = categories[0];
+      localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    }
+
+    if (mode === 'replace') {
+      memos = importedMemos;
+    } else {
+      // 追加・更新（同じIDは更新し、新規IDは先頭側へ追加）
+      const map = new Map(memos.map((m) => [m.id, m]));
+      const newlyAdded = [];
+
+      importedMemos.forEach((item) => {
+        if (map.has(item.id)) {
+          const existing = map.get(item.id);
+          existing.text = item.text;
+          existing.dept = item.dept;
+          existing.priority = item.priority;
+          existing.dueDate = item.dueDate;
+          existing.done = item.done;
+        } else {
+          newlyAdded.push(item);
+        }
+      });
+
+      const minOrder = memos.reduce((min, m) => Math.min(min, m.order ?? 0), 0);
+      newlyAdded.forEach((item, idx) => {
+        item.order = minOrder - newlyAdded.length + idx;
+      });
+
+      memos = [...newlyAdded, ...memos];
+    }
+
+    saveMemos();
+    renderCategoryControls();
+    renderMemos();
+    elSyncDialog.close();
+
+    const label = mode === 'replace' ? '上書き' : '取り込み';
+    showToast(`${importedMemos.length}件を${label}しました`, true);
+  });
+
   elToastUndoBtn.addEventListener('click', () => {
     if (!undoBackup) return;
-    memos = undoBackup;
+    memos = undoBackup.memos;
+    categories = undoBackup.categories;
     undoBackup = null;
     saveMemos();
+    saveJSON(STORAGE_KEYS.categories, categories);
+    if (!categories.includes(selectedInputCategory)) {
+      selectedInputCategory = categories[0];
+      localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    }
+    renderCategoryControls();
     renderMemos();
     hideToast();
   });
@@ -437,7 +608,6 @@
 
       meta.append(catBadge, prioBadge);
 
-      // 締切が設定されている場合のみ右上に表示
       if (memo.dueDate) {
         const dueInfo = getDueBadgeInfo(memo.dueDate);
         const dueBadge = document.createElement('span');
@@ -564,7 +734,7 @@
   }
 
   function deleteMemo(id) {
-    undoBackup = JSON.parse(JSON.stringify(memos));
+    saveUndoSnapshot();
     memos = memos.filter((m) => m.id !== id);
     saveMemos();
     renderCategoryControls();
@@ -599,7 +769,39 @@
     });
   }
 
-  // --- 日付ユーティリティ（ローカルタイム基準） ---
+  function saveUndoSnapshot() {
+    undoBackup = {
+      memos: JSON.parse(JSON.stringify(memos)),
+      categories: [...categories],
+    };
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // フォールバックへ
+      }
+    }
+    try {
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.focus();
+      temp.select();
+      const succeeded = document.execCommand('copy');
+      document.body.removeChild(temp);
+      return succeeded;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- 日付ユーティリティ ---
 
   function toLocalDateStr(date) {
     const y = date.getFullYear();
