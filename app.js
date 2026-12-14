@@ -1,40 +1,49 @@
 (() => {
+  // 既存データをそのまま引き継ぐためストレージキーは維持
   const STORAGE_KEYS = {
     memos: 'polycli_memos_v1',
-    depts: 'polycli_depts_v1',
-    lastDept: 'polycli_last_dept_v1',
-    deptCleaned: 'polycli_dept_cleaned_v1',
+    categories: 'polycli_depts_v1',
+    lastCategory: 'polycli_last_dept_v1',
   };
 
-  const PURPOSES = [
-    { id: 'lookup', label: '調べる' },
-    { id: 'pearl', label: '学び' },
-    { id: 'task', label: 'タスク' },
-    { id: 'question', label: '質問' },
+  const PRIORITIES = [
+    { id: 'high', label: '高', rank: 1 },
+    { id: 'medium', label: '中', rank: 2 },
+    { id: 'low', label: '低', rank: 3 },
   ];
 
-  const DEFAULT_DEPTS = ['共通'];
-  const REMOVED_INITIAL_DEPTS = ['内科', '外科', '小児科', '産婦人科', '精神科', '救急'];
+  const DEFAULT_CATEGORIES = ['一般'];
 
-  // 状態
-  let memos = loadJSON(STORAGE_KEYS.memos, []);
-  let depts = loadJSON(STORAGE_KEYS.depts, DEFAULT_DEPTS);
+  // 状態読み込み＆マイグレーション
+  let memos = loadJSON(STORAGE_KEYS.memos, []).map((m, idx) => ({
+    ...m,
+    priority: ['high', 'medium', 'low'].includes(m.priority) ? m.priority : 'medium',
+    order: typeof m.order === 'number' ? m.order : idx,
+  }));
 
-  if (!localStorage.getItem(STORAGE_KEYS.deptCleaned)) {
-    depts = depts.filter((d) => !REMOVED_INITIAL_DEPTS.includes(d));
-    if (depts.length === 0) depts = ['共通'];
-    saveJSON(STORAGE_KEYS.depts, depts);
-    localStorage.setItem(STORAGE_KEYS.deptCleaned, '1');
+  let categories = loadJSON(STORAGE_KEYS.categories, DEFAULT_CATEGORIES);
+  if (!Array.isArray(categories) || categories.length === 0) {
+    categories = [...DEFAULT_CATEGORIES];
+  }
+  // 初期値のまま「共通」だけが残っている場合は「一般」に置き換え
+  if (categories.length === 1 && categories[0] === '共通') {
+    categories = ['一般'];
+    saveJSON(STORAGE_KEYS.categories, categories);
+    memos.forEach((m) => {
+      if (m.dept === '共通') m.dept = '一般';
+    });
+    saveMemos();
   }
 
-  let selectedInputDept = localStorage.getItem(STORAGE_KEYS.lastDept) || depts[0];
-  if (!depts.includes(selectedInputDept)) selectedInputDept = depts[0];
+  let selectedInputCategory = localStorage.getItem(STORAGE_KEYS.lastCategory) || categories[0];
+  if (!categories.includes(selectedInputCategory)) {
+    selectedInputCategory = categories[0];
+  }
 
-  let selectedInputPurpose = PURPOSES[0].id;
-  let filterDept = 'ALL';
-  let filterPurpose = 'ALL';
+  let selectedInputPriority = 'medium';
+  let selectedFilterCategories = new Set(); // 空のときは「すべて」
   let editingMemoId = null;
-  let editingPurpose = PURPOSES[0].id;
+  let editingPriority = 'medium';
 
   // Undo用バックアップ
   let undoBackup = null;
@@ -43,22 +52,22 @@
   // DOM要素
   const elCount = document.getElementById('memo-count');
   const elClearDoneBtn = document.getElementById('clear-done-btn');
-  const elFilterDept = document.getElementById('filter-dept');
-  const elFilterPurpose = document.getElementById('filter-purpose');
+  const elFilterCategory = document.getElementById('filter-category');
   const elMemoList = document.getElementById('memo-list');
   const elEmptyState = document.getElementById('empty-state');
 
-  const elInputDept = document.getElementById('input-dept');
-  const elAddDeptBtn = document.getElementById('add-dept-btn');
-  const elInputPurpose = document.getElementById('input-purpose');
+  const elInputCategory = document.getElementById('input-category');
+  const elAddCategoryBtn = document.getElementById('add-category-btn');
+  const elDelCategoryBtn = document.getElementById('del-category-btn');
+  const elInputPriority = document.getElementById('input-priority');
   const elMemoForm = document.getElementById('memo-form');
   const elMemoInput = document.getElementById('memo-input');
   const elSubmitBtn = document.getElementById('submit-btn');
 
   const elEditDialog = document.getElementById('edit-dialog');
   const elEditForm = document.getElementById('edit-form');
-  const elEditDept = document.getElementById('edit-dept');
-  const elEditPurpose = document.getElementById('edit-purpose');
+  const elEditCategory = document.getElementById('edit-category');
+  const elEditPriority = document.getElementById('edit-priority');
   const elEditTextarea = document.getElementById('edit-textarea');
   const elEditCancelBtn = document.getElementById('edit-cancel-btn');
 
@@ -67,36 +76,46 @@
   const elToastUndoBtn = document.getElementById('toast-undo-btn');
 
   // 初期化
-  renderDeptSelects();
-  renderFilterPurposeChips();
-  renderInputPurposeChips();
+  renderCategoryControls();
+  renderInputPriorityChips();
   renderMemos();
   registerServiceWorker();
 
   // --- イベントリスナー ---
 
-  elFilterDept.addEventListener('change', (e) => {
-    filterDept = e.target.value;
-    renderMemos();
+  elInputCategory.addEventListener('change', (e) => {
+    selectedInputCategory = e.target.value;
+    localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    updateDeleteCategoryBtn();
   });
 
-  elInputDept.addEventListener('change', (e) => {
-    selectedInputDept = e.target.value;
-    localStorage.setItem(STORAGE_KEYS.lastDept, selectedInputDept);
-  });
-
-  elAddDeptBtn.addEventListener('click', () => {
-    const name = prompt('追加する診療科名を入力（例：循環器、整形外科）');
+  elAddCategoryBtn.addEventListener('click', () => {
+    const name = prompt('追加するカテゴリ名を入力（例：仕事、学習、買い物）');
     if (!name) return;
     const trimmed = name.trim();
     if (!trimmed) return;
-    if (!depts.includes(trimmed)) {
-      depts.push(trimmed);
-      saveJSON(STORAGE_KEYS.depts, depts);
+    if (!categories.includes(trimmed)) {
+      categories.push(trimmed);
+      saveJSON(STORAGE_KEYS.categories, categories);
     }
-    selectedInputDept = trimmed;
-    localStorage.setItem(STORAGE_KEYS.lastDept, selectedInputDept);
-    renderDeptSelects();
+    selectedInputCategory = trimmed;
+    localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    renderCategoryControls();
+  });
+
+  elDelCategoryBtn.addEventListener('click', () => {
+    if (categories.length <= 1) return;
+    const target = selectedInputCategory;
+    if (!confirm(`カテゴリ「${target}」を削除しますか？\n（既存のタスクは残ります）`)) return;
+
+    categories = categories.filter((c) => c !== target);
+    saveJSON(STORAGE_KEYS.categories, categories);
+    selectedFilterCategories.delete(target);
+    selectedInputCategory = categories[0];
+    localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+
+    renderCategoryControls();
+    renderMemos();
   });
 
   elMemoInput.addEventListener('input', () => {
@@ -109,12 +128,15 @@
     const text = elMemoInput.value.trim();
     if (!text) return;
 
+    const minOrder = memos.reduce((min, m) => Math.min(min, m.order ?? 0), 0);
+
     const newMemo = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       text,
-      dept: selectedInputDept,
-      purpose: selectedInputPurpose,
+      dept: selectedInputCategory,
+      priority: selectedInputPriority,
       done: false,
+      order: minOrder - 1,
       createdAt: Date.now(),
     };
 
@@ -125,13 +147,10 @@
     elMemoInput.style.height = 'auto';
     elSubmitBtn.disabled = true;
 
-    if (filterDept !== 'ALL' && filterDept !== newMemo.dept) {
-      filterDept = 'ALL';
-      elFilterDept.value = 'ALL';
-    }
-    if (filterPurpose !== 'ALL' && filterPurpose !== newMemo.purpose) {
-      filterPurpose = 'ALL';
-      renderFilterPurposeChips();
+    // 複数選択フィルター中で新規タスクのカテゴリが含まれていない場合は、そのカテゴリも選択に追加して見えるようにする
+    if (selectedFilterCategories.size > 0 && !selectedFilterCategories.has(newMemo.dept)) {
+      selectedFilterCategories.add(newMemo.dept);
+      renderFilterCategoryChips();
     }
 
     renderMemos();
@@ -141,11 +160,11 @@
     const doneCount = memos.filter((m) => m.done).length;
     if (doneCount === 0) return;
 
-    undoBackup = [...memos];
+    undoBackup = JSON.parse(JSON.stringify(memos));
     memos = memos.filter((m) => !m.done);
     saveMemos();
     renderMemos();
-    showToast(`確認済み ${doneCount}件を消去しました`, true);
+    showToast(`完了済み ${doneCount}件を消去しました`, true);
   });
 
   elEditCancelBtn.addEventListener('click', () => {
@@ -160,8 +179,8 @@
       const target = memos.find((m) => m.id === editingMemoId);
       if (target) {
         target.text = updated;
-        target.dept = elEditDept.value;
-        target.purpose = editingPurpose;
+        target.dept = elEditCategory.value;
+        target.priority = editingPriority;
         saveMemos();
         renderMemos();
       }
@@ -181,91 +200,114 @@
 
   // --- 描画関数 ---
 
-  function renderDeptSelects() {
-    elFilterDept.innerHTML = '';
-    const allOpt = document.createElement('option');
-    allOpt.value = 'ALL';
-    allOpt.textContent = '全診療科';
-    elFilterDept.appendChild(allOpt);
+  function renderCategoryControls() {
+    renderFilterCategoryChips();
 
-    depts.forEach((d) => {
+    elInputCategory.innerHTML = '';
+    categories.forEach((c) => {
       const opt = document.createElement('option');
-      opt.value = d;
-      opt.textContent = d;
-      elFilterDept.appendChild(opt);
+      opt.value = c;
+      opt.textContent = c;
+      elInputCategory.appendChild(opt);
     });
-    elFilterDept.value = filterDept;
-
-    elInputDept.innerHTML = '';
-    depts.forEach((d) => {
-      const opt = document.createElement('option');
-      opt.value = d;
-      opt.textContent = d;
-      elInputDept.appendChild(opt);
-    });
-    elInputDept.value = selectedInputDept;
+    elInputCategory.value = selectedInputCategory;
+    updateDeleteCategoryBtn();
   }
 
-  function renderFilterPurposeChips() {
-    elFilterPurpose.innerHTML = '';
-    const items = [{ id: 'ALL', label: 'すべて' }, ...PURPOSES];
-    items.forEach((p) => {
+  function updateDeleteCategoryBtn() {
+    elDelCategoryBtn.disabled = categories.length <= 1;
+  }
+
+  function renderFilterCategoryChips() {
+    elFilterCategory.innerHTML = '';
+
+    // 「すべて」チップ
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'chip' + (selectedFilterCategories.size === 0 ? ' active' : '');
+    allBtn.textContent = 'すべて';
+    allBtn.addEventListener('click', () => {
+      selectedFilterCategories.clear();
+      renderFilterCategoryChips();
+      renderMemos();
+    });
+    elFilterCategory.appendChild(allBtn);
+
+    // メモ側にだけ残っている削除済みカテゴリも選択肢に出せるよう統合
+    const memoCategories = Array.from(new Set(memos.map((m) => m.dept).filter(Boolean)));
+    const allCategories = [...categories, ...memoCategories.filter((c) => !categories.includes(c))];
+
+    allCategories.forEach((cat) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'chip' + (filterPurpose === p.id ? ' active' : '');
-      btn.textContent = p.label;
-      if (p.id !== 'ALL') btn.dataset.purpose = p.id;
+      const isSelected = selectedFilterCategories.has(cat);
+      btn.className = 'chip' + (isSelected ? ' active' : '');
+      btn.textContent = cat;
+      btn.setAttribute('aria-pressed', String(isSelected));
       btn.addEventListener('click', () => {
-        filterPurpose = p.id;
-        renderFilterPurposeChips();
+        if (selectedFilterCategories.has(cat)) {
+          selectedFilterCategories.delete(cat);
+        } else {
+          selectedFilterCategories.add(cat);
+        }
+        renderFilterCategoryChips();
         renderMemos();
       });
-      elFilterPurpose.appendChild(btn);
+      elFilterCategory.appendChild(btn);
     });
   }
 
-  function renderInputPurposeChips() {
-    elInputPurpose.innerHTML = '';
-    PURPOSES.forEach((p) => {
+  function renderInputPriorityChips() {
+    elInputPriority.innerHTML = '';
+    PRIORITIES.forEach((p) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'chip' + (selectedInputPurpose === p.id ? ' active' : '');
-      btn.dataset.purpose = p.id;
+      btn.className = 'prio-chip' + (selectedInputPriority === p.id ? ' active' : '');
+      btn.dataset.priority = p.id;
       btn.textContent = p.label;
       btn.addEventListener('click', () => {
-        selectedInputPurpose = p.id;
-        renderInputPurposeChips();
+        selectedInputPriority = p.id;
+        renderInputPriorityChips();
       });
-      elInputPurpose.appendChild(btn);
+      elInputPriority.appendChild(btn);
     });
   }
 
-  function renderEditPurposeChips() {
-    elEditPurpose.innerHTML = '';
-    PURPOSES.forEach((p) => {
+  function renderEditPriorityChips() {
+    elEditPriority.innerHTML = '';
+    PRIORITIES.forEach((p) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'chip' + (editingPurpose === p.id ? ' active' : '');
-      btn.dataset.purpose = p.id;
+      btn.className = 'prio-chip' + (editingPriority === p.id ? ' active' : '');
+      btn.dataset.priority = p.id;
       btn.textContent = p.label;
       btn.addEventListener('click', () => {
-        editingPurpose = p.id;
-        renderEditPurposeChips();
+        editingPriority = p.id;
+        renderEditPriorityChips();
       });
-      elEditPurpose.appendChild(btn);
+      elEditPriority.appendChild(btn);
     });
+  }
+
+  function getPriorityRank(id) {
+    const found = PRIORITIES.find((p) => p.id === id);
+    return found ? found.rank : 2;
+  }
+
+  function compareMemos(a, b) {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    const rankDiff = getPriorityRank(a.priority) - getPriorityRank(b.priority);
+    if (rankDiff !== 0) return rankDiff;
+    return (a.order ?? 0) - (b.order ?? 0);
   }
 
   function renderMemos() {
-    const filtered = memos.filter((m) => {
-      const matchDept = filterDept === 'ALL' || m.dept === filterDept;
-      const matchPurpose = filterPurpose === 'ALL' || m.purpose === filterPurpose;
-      return matchDept && matchPurpose;
-    });
+    // 全体を表示順で整列させておく
+    memos.sort(compareMemos);
 
-    filtered.sort((a, b) => {
-      if (a.done !== b.done) return a.done ? 1 : -1;
-      return b.createdAt - a.createdAt;
+    const filtered = memos.filter((m) => {
+      if (selectedFilterCategories.size === 0) return true;
+      return selectedFilterCategories.has(m.dept);
     });
 
     const undoneTotal = memos.filter((m) => !m.done).length;
@@ -279,11 +321,12 @@
     filtered.forEach((memo) => {
       const li = document.createElement('li');
       li.className = 'memo-card' + (memo.done ? ' done' : '');
+      li.dataset.id = memo.id;
 
       const checkBtn = document.createElement('button');
       checkBtn.type = 'button';
       checkBtn.className = 'check-btn';
-      checkBtn.setAttribute('aria-label', memo.done ? '未確認に戻す' : '確認済みにする');
+      checkBtn.setAttribute('aria-label', memo.done ? '未完了に戻す' : '完了にする');
       checkBtn.textContent = memo.done ? '✓' : '';
       checkBtn.addEventListener('click', () => toggleDone(memo.id));
 
@@ -294,26 +337,36 @@
       const meta = document.createElement('div');
       meta.className = 'memo-meta';
 
-      const deptBadge = document.createElement('span');
-      deptBadge.className = 'badge dept';
-      deptBadge.textContent = memo.dept;
+      const catBadge = document.createElement('span');
+      catBadge.className = 'badge cat';
+      catBadge.textContent = memo.dept;
 
-      const purposeObj = PURPOSES.find((p) => p.id === memo.purpose) || PURPOSES[0];
-      const purposeBadge = document.createElement('span');
-      purposeBadge.className = `badge purpose-${purposeObj.id}`;
-      purposeBadge.textContent = purposeObj.label;
+      const prioObj = PRIORITIES.find((p) => p.id === memo.priority) || PRIORITIES[1];
+      const prioBadge = document.createElement('span');
+      prioBadge.className = `badge prio-${prioObj.id}`;
+      prioBadge.textContent = `優先:${prioObj.label}`;
 
       const time = document.createElement('span');
       time.className = 'memo-time';
       time.textContent = formatTime(memo.createdAt);
 
-      meta.append(deptBadge, purposeBadge, time);
+      meta.append(catBadge, prioBadge, time);
 
       const textP = document.createElement('p');
       textP.className = 'memo-text';
       textP.textContent = memo.text;
 
       body.append(meta, textP);
+
+      const actions = document.createElement('div');
+      actions.className = 'card-actions';
+
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'drag-handle';
+      handle.setAttribute('aria-label', 'ドラッグして並べ替え');
+      handle.textContent = '⋮⋮';
+      attachDragHandler(handle, li, memo.id);
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -322,9 +375,90 @@
       delBtn.textContent = '×';
       delBtn.addEventListener('click', () => deleteMemo(memo.id));
 
-      li.append(checkBtn, body, delBtn);
+      actions.append(handle, delBtn);
+      li.append(checkBtn, body, actions);
       elMemoList.appendChild(li);
     });
+  }
+
+  // --- 手動並べ替え（タッチ＆マウス対応） ---
+
+  function attachDragHandler(handle, li, memoId) {
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      li.classList.add('dragging');
+
+      const onPointerMove = (moveEvent) => {
+        const y = moveEvent.clientY;
+        const cards = Array.from(elMemoList.querySelectorAll('.memo-card'));
+
+        for (const card of cards) {
+          if (card === li) continue;
+          const rect = card.getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+
+          if (y < midY && li.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_PRECEDING) {
+            elMemoList.insertBefore(li, card);
+            break;
+          } else if (y > midY && li.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) {
+            elMemoList.insertBefore(li, card.nextSibling);
+            break;
+          }
+        }
+      };
+
+      const onPointerUp = () => {
+        handle.removeEventListener('pointermove', onPointerMove);
+        handle.removeEventListener('pointerup', onPointerUp);
+        handle.removeEventListener('pointercancel', onPointerUp);
+        li.classList.remove('dragging');
+        commitDomOrder(memoId);
+      };
+
+      handle.addEventListener('pointermove', onPointerMove);
+      handle.addEventListener('pointerup', onPointerUp);
+      handle.addEventListener('pointercancel', onPointerUp);
+    });
+  }
+
+  function commitDomOrder(draggedId) {
+    const domIds = Array.from(elMemoList.querySelectorAll('.memo-card')).map((el) => el.dataset.id);
+    const draggedIndex = domIds.indexOf(draggedId);
+    const draggedMemo = memos.find((m) => m.id === draggedId);
+
+    if (draggedMemo && draggedIndex !== -1) {
+      // 移動先の隣り合うカードの優先順位に合わせて整合性を保つ
+      const prevMemo = draggedIndex > 0 ? memos.find((m) => m.id === domIds[draggedIndex - 1]) : null;
+      const nextMemo = draggedIndex < domIds.length - 1 ? memos.find((m) => m.id === domIds[draggedIndex + 1]) : null;
+
+      if (prevMemo && prevMemo.done === draggedMemo.done) {
+        draggedMemo.priority = prevMemo.priority;
+      } else if (nextMemo && nextMemo.done === draggedMemo.done) {
+        draggedMemo.priority = nextMemo.priority;
+      }
+    }
+
+    // 表示されているカードの相対順序を全体のorderに反映
+    const visibleSet = new Set(domIds);
+    const currentPositions = [];
+    memos.forEach((m, idx) => {
+      if (visibleSet.has(m.id)) currentPositions.push(idx);
+    });
+
+    const newMemos = [...memos];
+    domIds.forEach((id, i) => {
+      const target = memos.find((m) => m.id === id);
+      if (target) newMemos[currentPositions[i]] = target;
+    });
+
+    newMemos.forEach((m, idx) => {
+      m.order = idx;
+    });
+
+    memos = newMemos;
+    saveMemos();
+    renderMemos();
   }
 
   // --- 操作ロジック ---
@@ -338,28 +472,29 @@
   }
 
   function deleteMemo(id) {
-    undoBackup = [...memos];
+    undoBackup = JSON.parse(JSON.stringify(memos));
     memos = memos.filter((m) => m.id !== id);
     saveMemos();
+    renderCategoryControls();
     renderMemos();
-    showToast('メモを消去しました', true);
+    showToast('タスクを消去しました', true);
   }
 
   function openEdit(memo) {
     editingMemoId = memo.id;
-    editingPurpose = memo.purpose;
+    editingPriority = memo.priority || 'medium';
 
-    elEditDept.innerHTML = '';
-    const deptOptions = depts.includes(memo.dept) ? depts : [memo.dept, ...depts];
-    deptOptions.forEach((d) => {
+    elEditCategory.innerHTML = '';
+    const catOptions = categories.includes(memo.dept) ? categories : [memo.dept, ...categories];
+    catOptions.forEach((c) => {
       const opt = document.createElement('option');
-      opt.value = d;
-      opt.textContent = d;
-      elEditDept.appendChild(opt);
+      opt.value = c;
+      opt.textContent = c;
+      elEditCategory.appendChild(opt);
     });
-    elEditDept.value = memo.dept;
+    elEditCategory.value = memo.dept;
 
-    renderEditPurposeChips();
+    renderEditPriorityChips();
 
     elEditTextarea.value = memo.text;
     elEditDialog.showModal();
