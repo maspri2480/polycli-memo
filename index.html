@@ -36,6 +36,17 @@
 
     <!-- 下部：片手入力エリア -->
     <footer class="composer">
+      <!-- 締切クイック選択バー（📅ボタン押下時に展開） -->
+      <div id="due-quick-bar" class="due-quick-bar" hidden>
+        <button type="button" class="quick-due-btn" data-offset="0">今日</button>
+        <button type="button" class="quick-due-btn" data-offset="1">明日</button>
+        <label class="quick-due-btn date-picker-label">
+          <span>カレンダー</span>
+          <input type="date" id="input-due-date" class="hidden-date-input" aria-label="締切日を選択">
+        </label>
+        <button type="button" id="input-due-clear" class="quick-due-btn clear" hidden>解除</button>
+      </div>
+
       <div class="composer-tags">
         <div class="cat-picker-wrap">
           <select id="input-category" class="cat-select" aria-label="カテゴリを選択"></select>
@@ -46,6 +57,13 @@
       </div>
 
       <form id="memo-form" class="composer-form">
+        <button
+          id="due-toggle-btn"
+          class="due-toggle-btn"
+          type="button"
+          aria-label="締切を設定"
+          aria-expanded="false"
+        >📅</button>
         <textarea
           id="memo-input"
           class="memo-input"
@@ -66,6 +84,21 @@
         <select id="edit-category" class="cat-select" aria-label="カテゴリを変更"></select>
         <div id="edit-priority" class="priority-group" role="radiogroup" aria-label="優先順位を変更"></div>
       </div>
+
+      <!-- 編集画面用：締切コントロール -->
+      <div class="edit-due-row">
+        <span class="edit-due-label">締切：<strong id="edit-due-display">なし</strong></span>
+        <div class="edit-due-actions">
+          <button type="button" class="quick-due-btn compact" data-edit-offset="0">今日</button>
+          <button type="button" class="quick-due-btn compact" data-edit-offset="1">明日</button>
+          <label class="quick-due-btn compact date-picker-label">
+            <span>日付</span>
+            <input type="date" id="edit-due-date" class="hidden-date-input" aria-label="締切日を変更">
+          </label>
+          <button type="button" id="edit-due-clear" class="quick-due-btn compact clear" hidden>解除</button>
+        </div>
+      </div>
+
       <textarea id="edit-textarea" class="edit-textarea" rows="5"></textarea>
       <div class="dialog-actions">
         <button id="edit-cancel-btn" class="dialog-btn" type="button">キャンセル</button>
