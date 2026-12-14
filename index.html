@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>実習メモ</title>
+  <title>タスクメモ</title>
   <!-- iPhone / Safari PWA設定 -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="実習メモ">
+  <meta name="apple-mobile-web-app-title" content="タスクメモ">
   <meta name="theme-color" content="#ffffff">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -15,36 +15,34 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- 上部：ヘッダー＆フィルター -->
+    <!-- 上部：ヘッダー＆カテゴリ複数選択フィルター -->
     <header class="header">
       <div class="header-top">
-        <h1 class="app-title">実習メモ <span id="memo-count" class="count-badge">0</span></h1>
+        <h1 class="app-title">タスクメモ <span id="memo-count" class="count-badge">0</span></h1>
         <button id="clear-done-btn" class="text-btn danger" type="button" hidden>済を消去</button>
       </div>
 
-      <div class="filter-bar">
-        <select id="filter-dept" class="dept-select" aria-label="診療科で絞り込み"></select>
-        <div id="filter-purpose" class="chip-scroll" role="group" aria-label="用途で絞り込み"></div>
-      </div>
+      <div id="filter-category" class="chip-scroll" role="group" aria-label="カテゴリで絞り込み（複数選択可）"></div>
     </header>
 
-    <!-- 中央：メモ一覧 -->
+    <!-- 中央：タスク一覧 -->
     <main class="main-area">
       <ul id="memo-list" class="memo-list"></ul>
       <div id="empty-state" class="empty-state" hidden>
-        <p>メモはありません</p>
-        <p class="empty-sub">下の入力欄から素早く記録できます</p>
+        <p>タスクはありません</p>
+        <p class="empty-sub">下の入力欄から素早く追加できます</p>
       </div>
     </main>
 
     <!-- 下部：片手入力エリア -->
     <footer class="composer">
       <div class="composer-tags">
-        <div class="dept-picker-wrap">
-          <select id="input-dept" class="dept-select compact" aria-label="診療科を選択"></select>
-          <button id="add-dept-btn" class="icon-btn" type="button" title="診療科を追加" aria-label="診療科を追加">＋</button>
+        <div class="cat-picker-wrap">
+          <select id="input-category" class="cat-select" aria-label="カテゴリを選択"></select>
+          <button id="add-category-btn" class="icon-btn" type="button" title="カテゴリを追加" aria-label="カテゴリを追加">＋</button>
+          <button id="del-category-btn" class="icon-btn subtle" type="button" title="選択中のカテゴリを削除" aria-label="選択中のカテゴリを削除">−</button>
         </div>
-        <div id="input-purpose" class="chip-scroll" role="radiogroup" aria-label="用途を選択"></div>
+        <div id="input-priority" class="priority-group" role="radiogroup" aria-label="優先順位を選択"></div>
       </div>
 
       <form id="memo-form" class="composer-form">
@@ -52,7 +50,7 @@
           id="memo-input"
           class="memo-input"
           rows="1"
-          placeholder="メモを入力"
+          placeholder="タスクを入力"
           autocomplete="off"
         ></textarea>
         <button id="submit-btn" class="submit-btn" type="submit" disabled>保存</button>
@@ -63,10 +61,10 @@
   <!-- 編集用モーダル -->
   <dialog id="edit-dialog" class="edit-dialog">
     <form id="edit-form" method="dialog">
-      <h2 class="dialog-title">メモを編集</h2>
+      <h2 class="dialog-title">タスクを編集</h2>
       <div class="edit-tags">
-        <select id="edit-dept" class="dept-select compact" aria-label="診療科を変更"></select>
-        <div id="edit-purpose" class="chip-scroll" role="radiogroup" aria-label="用途を変更"></div>
+        <select id="edit-category" class="cat-select" aria-label="カテゴリを変更"></select>
+        <div id="edit-priority" class="priority-group" role="radiogroup" aria-label="優先順位を変更"></div>
       </div>
       <textarea id="edit-textarea" class="edit-textarea" rows="5"></textarea>
       <div class="dialog-actions">
