@@ -1,5 +1,4 @@
 (() => {
-  // 既存データをそのまま引き継ぐためストレージキーは維持
   const STORAGE_KEYS = {
     memos: 'polycli_memos_v1',
     categories: 'polycli_depts_v1',
@@ -12,27 +11,20 @@
     { id: 'low', label: '低', rank: 3 },
   ];
 
+  const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
   const DEFAULT_CATEGORIES = ['一般'];
 
   // 状態読み込み＆マイグレーション
   let memos = loadJSON(STORAGE_KEYS.memos, []).map((m, idx) => ({
     ...m,
     priority: ['high', 'medium', 'low'].includes(m.priority) ? m.priority : 'medium',
+    dueDate: typeof m.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate) ? m.dueDate : null,
     order: typeof m.order === 'number' ? m.order : idx,
   }));
 
   let categories = loadJSON(STORAGE_KEYS.categories, DEFAULT_CATEGORIES);
   if (!Array.isArray(categories) || categories.length === 0) {
     categories = [...DEFAULT_CATEGORIES];
-  }
-  // 初期値のまま「共通」だけが残っている場合は「一般」に置き換え
-  if (categories.length === 1 && categories[0] === '共通') {
-    categories = ['一般'];
-    saveJSON(STORAGE_KEYS.categories, categories);
-    memos.forEach((m) => {
-      if (m.dept === '共通') m.dept = '一般';
-    });
-    saveMemos();
   }
 
   let selectedInputCategory = localStorage.getItem(STORAGE_KEYS.lastCategory) || categories[0];
@@ -41,9 +33,12 @@
   }
 
   let selectedInputPriority = 'medium';
-  let selectedFilterCategories = new Set(); // 空のときは「すべて」
+  let selectedInputDueDate = null; // "YYYY-MM-DD" or null
+  let selectedFilterCategories = new Set();
+
   let editingMemoId = null;
   let editingPriority = 'medium';
+  let editingDueDate = null;
 
   // Undo用バックアップ
   let undoBackup = null;
@@ -55,6 +50,11 @@
   const elFilterCategory = document.getElementById('filter-category');
   const elMemoList = document.getElementById('memo-list');
   const elEmptyState = document.getElementById('empty-state');
+
+  const elDueQuickBar = document.getElementById('due-quick-bar');
+  const elDueToggleBtn = document.getElementById('due-toggle-btn');
+  const elInputDueDate = document.getElementById('input-due-date');
+  const elInputDueClear = document.getElementById('input-due-clear');
 
   const elInputCategory = document.getElementById('input-category');
   const elAddCategoryBtn = document.getElementById('add-category-btn');
@@ -68,6 +68,9 @@
   const elEditForm = document.getElementById('edit-form');
   const elEditCategory = document.getElementById('edit-category');
   const elEditPriority = document.getElementById('edit-priority');
+  const elEditDueDisplay = document.getElementById('edit-due-display');
+  const elEditDueDate = document.getElementById('edit-due-date');
+  const elEditDueClear = document.getElementById('edit-due-clear');
   const elEditTextarea = document.getElementById('edit-textarea');
   const elEditCancelBtn = document.getElementById('edit-cancel-btn');
 
@@ -78,10 +81,43 @@
   // 初期化
   renderCategoryControls();
   renderInputPriorityChips();
+  updateInputDueUI();
   renderMemos();
   registerServiceWorker();
 
   // --- イベントリスナー ---
+
+  elDueToggleBtn.addEventListener('click', () => {
+    const isHidden = elDueQuickBar.hidden;
+    elDueQuickBar.hidden = !isHidden;
+    elDueToggleBtn.setAttribute('aria-expanded', String(isHidden));
+  });
+
+  elDueQuickBar.querySelectorAll('[data-offset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const offset = Number(btn.dataset.offset);
+      selectedInputDueDate = getOffsetDateStr(offset);
+      updateInputDueUI();
+      elDueQuickBar.hidden = true;
+      elDueToggleBtn.setAttribute('aria-expanded', 'false');
+    });
+  });
+
+  elInputDueDate.addEventListener('change', (e) => {
+    if (e.target.value) {
+      selectedInputDueDate = e.target.value;
+      updateInputDueUI();
+      elDueQuickBar.hidden = true;
+      elDueToggleBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  elInputDueClear.addEventListener('click', () => {
+    selectedInputDueDate = null;
+    updateInputDueUI();
+    elDueQuickBar.hidden = true;
+    elDueToggleBtn.setAttribute('aria-expanded', 'false');
+  });
 
   elInputCategory.addEventListener('change', (e) => {
     selectedInputCategory = e.target.value;
@@ -135,6 +171,7 @@
       text,
       dept: selectedInputCategory,
       priority: selectedInputPriority,
+      dueDate: selectedInputDueDate,
       done: false,
       order: minOrder - 1,
       createdAt: Date.now(),
@@ -147,7 +184,12 @@
     elMemoInput.style.height = 'auto';
     elSubmitBtn.disabled = true;
 
-    // 複数選択フィルター中で新規タスクのカテゴリが含まれていない場合は、そのカテゴリも選択に追加して見えるようにする
+    // 締切選択は1回ごとにリセット（次のタスクに誤って付かないようにする）
+    selectedInputDueDate = null;
+    updateInputDueUI();
+    elDueQuickBar.hidden = true;
+    elDueToggleBtn.setAttribute('aria-expanded', 'false');
+
     if (selectedFilterCategories.size > 0 && !selectedFilterCategories.has(newMemo.dept)) {
       selectedFilterCategories.add(newMemo.dept);
       renderFilterCategoryChips();
@@ -167,6 +209,27 @@
     showToast(`完了済み ${doneCount}件を消去しました`, true);
   });
 
+  // 編集画面の締切イベント
+  elEditDialog.querySelectorAll('[data-edit-offset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const offset = Number(btn.dataset.editOffset);
+      editingDueDate = getOffsetDateStr(offset);
+      updateEditDueUI();
+    });
+  });
+
+  elEditDueDate.addEventListener('change', (e) => {
+    if (e.target.value) {
+      editingDueDate = e.target.value;
+      updateEditDueUI();
+    }
+  });
+
+  elEditDueClear.addEventListener('click', () => {
+    editingDueDate = null;
+    updateEditDueUI();
+  });
+
   elEditCancelBtn.addEventListener('click', () => {
     editingMemoId = null;
     elEditDialog.close();
@@ -181,6 +244,7 @@
         target.text = updated;
         target.dept = elEditCategory.value;
         target.priority = editingPriority;
+        target.dueDate = editingDueDate;
         saveMemos();
         renderMemos();
       }
@@ -197,6 +261,34 @@
     renderMemos();
     hideToast();
   });
+
+  // --- UI更新ヘルパー ---
+
+  function updateInputDueUI() {
+    if (selectedInputDueDate) {
+      elDueToggleBtn.classList.add('has-date');
+      elDueToggleBtn.textContent = `📅 ${formatShortDate(selectedInputDueDate)}`;
+      elInputDueDate.value = selectedInputDueDate;
+      elInputDueClear.hidden = false;
+    } else {
+      elDueToggleBtn.classList.remove('has-date');
+      elDueToggleBtn.textContent = '📅';
+      elInputDueDate.value = '';
+      elInputDueClear.hidden = true;
+    }
+  }
+
+  function updateEditDueUI() {
+    if (editingDueDate) {
+      elEditDueDisplay.textContent = formatFullDueLabel(editingDueDate);
+      elEditDueDate.value = editingDueDate;
+      elEditDueClear.hidden = false;
+    } else {
+      elEditDueDisplay.textContent = 'なし';
+      elEditDueDate.value = '';
+      elEditDueClear.hidden = true;
+    }
+  }
 
   // --- 描画関数 ---
 
@@ -221,7 +313,6 @@
   function renderFilterCategoryChips() {
     elFilterCategory.innerHTML = '';
 
-    // 「すべて」チップ
     const allBtn = document.createElement('button');
     allBtn.type = 'button';
     allBtn.className = 'chip' + (selectedFilterCategories.size === 0 ? ' active' : '');
@@ -233,7 +324,6 @@
     });
     elFilterCategory.appendChild(allBtn);
 
-    // メモ側にだけ残っている削除済みカテゴリも選択肢に出せるよう統合
     const memoCategories = Array.from(new Set(memos.map((m) => m.dept).filter(Boolean)));
     const allCategories = [...categories, ...memoCategories.filter((c) => !categories.includes(c))];
 
@@ -302,7 +392,6 @@
   }
 
   function renderMemos() {
-    // 全体を表示順で整列させておく
     memos.sort(compareMemos);
 
     const filtered = memos.filter((m) => {
@@ -346,11 +435,16 @@
       prioBadge.className = `badge prio-${prioObj.id}`;
       prioBadge.textContent = `優先:${prioObj.label}`;
 
-      const time = document.createElement('span');
-      time.className = 'memo-time';
-      time.textContent = formatTime(memo.createdAt);
+      meta.append(catBadge, prioBadge);
 
-      meta.append(catBadge, prioBadge, time);
+      // 締切が設定されている場合のみ右上に表示
+      if (memo.dueDate) {
+        const dueInfo = getDueBadgeInfo(memo.dueDate);
+        const dueBadge = document.createElement('span');
+        dueBadge.className = `due-badge ${dueInfo.status}`;
+        dueBadge.textContent = dueInfo.label;
+        meta.appendChild(dueBadge);
+      }
 
       const textP = document.createElement('p');
       textP.className = 'memo-text';
@@ -428,7 +522,6 @@
     const draggedMemo = memos.find((m) => m.id === draggedId);
 
     if (draggedMemo && draggedIndex !== -1) {
-      // 移動先の隣り合うカードの優先順位に合わせて整合性を保つ
       const prevMemo = draggedIndex > 0 ? memos.find((m) => m.id === domIds[draggedIndex - 1]) : null;
       const nextMemo = draggedIndex < domIds.length - 1 ? memos.find((m) => m.id === domIds[draggedIndex + 1]) : null;
 
@@ -439,7 +532,6 @@
       }
     }
 
-    // 表示されているカードの相対順序を全体のorderに反映
     const visibleSet = new Set(domIds);
     const currentPositions = [];
     memos.forEach((m, idx) => {
@@ -483,6 +575,7 @@
   function openEdit(memo) {
     editingMemoId = memo.id;
     editingPriority = memo.priority || 'medium';
+    editingDueDate = memo.dueDate || null;
 
     elEditCategory.innerHTML = '';
     const catOptions = categories.includes(memo.dept) ? categories : [memo.dept, ...categories];
@@ -495,6 +588,7 @@
     elEditCategory.value = memo.dept;
 
     renderEditPriorityChips();
+    updateEditDueUI();
 
     elEditTextarea.value = memo.text;
     elEditDialog.showModal();
@@ -505,24 +599,64 @@
     });
   }
 
-  // --- ユーティリティ ---
+  // --- 日付ユーティリティ（ローカルタイム基準） ---
+
+  function toLocalDateStr(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function parseLocalDate(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function getOffsetDateStr(offsetDays) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + offsetDays);
+    return toLocalDateStr(d);
+  }
+
+  function formatShortDate(dateStr) {
+    const d = parseLocalDate(dateStr);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  function formatFullDueLabel(dateStr) {
+    const d = parseLocalDate(dateStr);
+    const w = WEEKDAYS[d.getDay()];
+    return `${d.getMonth() + 1}/${d.getDate()}(${w})`;
+  }
+
+  function getDueBadgeInfo(dateStr) {
+    const target = parseLocalDate(dateStr);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const diffDays = Math.round((target - today) / (1000 * 60 * 60 * 24));
+    const shortStr = formatShortDate(dateStr);
+
+    if (diffDays < 0) {
+      return { status: 'overdue', label: `期限切れ (${shortStr})` };
+    }
+    if (diffDays === 0) {
+      return { status: 'soon', label: '今日まで' };
+    }
+    if (diffDays === 1) {
+      return { status: 'soon', label: '明日まで' };
+    }
+    const w = WEEKDAYS[target.getDay()];
+    return { status: 'normal', label: `〜${shortStr}(${w})` };
+  }
+
+  // --- 汎用ユーティリティ ---
 
   function autoResize(el) {
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 140) + 'px';
-  }
-
-  function formatTime(ts) {
-    const d = new Date(ts);
-    const now = new Date();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const isToday =
-      d.getFullYear() === now.getFullYear() &&
-      d.getMonth() === now.getMonth() &&
-      d.getDate() === now.getDate();
-    if (isToday) return `${hh}:${mm}`;
-    return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
   }
 
   function showToast(msg, canUndo = false) {
