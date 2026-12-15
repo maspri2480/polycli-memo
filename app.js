@@ -3,7 +3,12 @@
     memos: 'polycli_memos_v1',
     categories: 'polycli_depts_v1',
     lastCategory: 'polycli_last_dept_v1',
+    routines: 'taskmemo_routines_v1',
+    routineCategories: 'taskmemo_routine_cats_v1',
+    lastRoutineCategory: 'taskmemo_last_routine_cat_v1',
   };
+
+  const RESET_HOUR = 4; // 午前4時リセット
 
   const PRIORITIES = [
     { id: 'high', label: '高', rank: 1 },
@@ -11,12 +16,21 @@
     { id: 'low', label: '低', rank: 3 },
   ];
 
+  const ROUTINE_STATUS_OPTIONS = [
+    { id: 'ALL', label: 'すべて' },
+    { id: 'undone', label: '未実施' },
+    { id: 'done', label: '実施済み' },
+  ];
+
   const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
   const DEFAULT_CATEGORIES = ['一般'];
+  const DEFAULT_ROUTINE_CATEGORIES = ['毎日'];
+
+  // --- データ正規化 ---
 
   function sanitizeMemo(m, fallbackIdx = 0) {
     return {
-      id: typeof m.id === 'string' && m.id ? m.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      id: typeof m.id === 'string' && m.id ? m.id : generateId(),
       text: typeof m.text === 'string' ? m.text : '',
       dept: typeof m.dept === 'string' && m.dept.trim() ? m.dept.trim() : '一般',
       priority: ['high', 'medium', 'low'].includes(m.priority) ? m.priority : 'medium',
@@ -27,24 +41,56 @@
     };
   }
 
-  // 状態読み込み＆マイグレーション
-  let memos = loadJSON(STORAGE_KEYS.memos, []).map((m, idx) => sanitizeMemo(m, idx));
+  function sanitizeRoutine(r, fallbackIdx = 0) {
+    const freq = r && typeof r.frequency === 'object' && r.frequency !== null
+      ? { type: r.frequency.type || 'daily', ...r.frequency }
+      : { type: 'daily' };
+    return {
+      id: typeof r.id === 'string' && r.id ? r.id : generateId(),
+      text: typeof r.text === 'string' ? r.text : '',
+      category: typeof r.category === 'string' && r.category.trim() ? r.category.trim() : '毎日',
+      frequency: freq,
+      lastCompletedLogicalDate:
+        typeof r.lastCompletedLogicalDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.lastCompletedLogicalDate)
+          ? r.lastCompletedLogicalDate
+          : null,
+      order: typeof r.order === 'number' ? r.order : fallbackIdx,
+      createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
+    };
+  }
 
+  // --- 状態読み込み ---
+
+  let memos = loadJSON(STORAGE_KEYS.memos, []).map((m, idx) => sanitizeMemo(m, idx));
   let categories = loadJSON(STORAGE_KEYS.categories, DEFAULT_CATEGORIES);
   if (!Array.isArray(categories) || categories.length === 0) {
     categories = [...DEFAULT_CATEGORIES];
   }
 
-  let selectedInputCategory = localStorage.getItem(STORAGE_KEYS.lastCategory) || categories[0];
-  if (!categories.includes(selectedInputCategory)) {
-    selectedInputCategory = categories[0];
+  let routines = loadJSON(STORAGE_KEYS.routines, []).map((r, idx) => sanitizeRoutine(r, idx));
+  let routineCategories = loadJSON(STORAGE_KEYS.routineCategories, DEFAULT_ROUTINE_CATEGORIES);
+  if (!Array.isArray(routineCategories) || routineCategories.length === 0) {
+    routineCategories = [...DEFAULT_ROUTINE_CATEGORIES];
   }
 
+  let activeTab = 'tasks'; // 'tasks' | 'routines'
+
+  // タスク側入力・フィルター状態
+  let selectedInputCategory = localStorage.getItem(STORAGE_KEYS.lastCategory) || categories[0];
+  if (!categories.includes(selectedInputCategory)) selectedInputCategory = categories[0];
   let selectedInputPriority = 'medium';
   let selectedInputDueDate = null;
   let selectedFilterCategories = new Set();
 
-  let editingMemoId = null;
+  // 日課側入力・フィルター状態
+  let selectedInputRoutineCategory = localStorage.getItem(STORAGE_KEYS.lastRoutineCategory) || routineCategories[0];
+  if (!routineCategories.includes(selectedInputRoutineCategory)) selectedInputRoutineCategory = routineCategories[0];
+  let selectedRoutineStatus = 'ALL'; // 'ALL' | 'undone' | 'done'
+  let selectedFilterRoutineCategories = new Set();
+
+  // 編集状態
+  let editingTargetType = 'task'; // 'task' | 'routine'
+  let editingItemId = null;
   let editingPriority = 'medium';
   let editingDueDate = null;
 
@@ -52,13 +98,28 @@
   let undoBackup = null;
   let toastTimer = null;
 
-  // DOM要素
+  // --- DOM要素 ---
   const elCount = document.getElementById('memo-count');
   const elClearDoneBtn = document.getElementById('clear-done-btn');
   const elSyncBtn = document.getElementById('sync-btn');
+
+  const elTabTasks = document.getElementById('tab-tasks');
+  const elTabRoutines = document.getElementById('tab-routines');
+  const elTabTasksCount = document.getElementById('tab-tasks-count');
+  const elTabRoutinesCount = document.getElementById('tab-routines-count');
+
+  const elTaskFilters = document.getElementById('task-filters');
   const elFilterCategory = document.getElementById('filter-category');
+
+  const elRoutineFilters = document.getElementById('routine-filters');
+  const elFilterRoutineStatus = document.getElementById('filter-routine-status');
+  const elFilterRoutineCategory = document.getElementById('filter-routine-category');
+
+  const elMainArea = document.getElementById('main-area');
   const elMemoList = document.getElementById('memo-list');
   const elEmptyState = document.getElementById('empty-state');
+  const elEmptyTitle = document.getElementById('empty-title');
+  const elEmptySub = document.getElementById('empty-sub');
 
   const elDueQuickBar = document.getElementById('due-quick-bar');
   const elDueToggleBtn = document.getElementById('due-toggle-btn');
@@ -73,17 +134,20 @@
   const elMemoInput = document.getElementById('memo-input');
   const elSubmitBtn = document.getElementById('submit-btn');
 
+  // 編集モーダル
   const elEditDialog = document.getElementById('edit-dialog');
+  const elEditDialogTitle = document.getElementById('edit-dialog-title');
   const elEditForm = document.getElementById('edit-form');
   const elEditCategory = document.getElementById('edit-category');
   const elEditPriority = document.getElementById('edit-priority');
+  const elEditDueRow = document.getElementById('edit-due-row');
   const elEditDueDisplay = document.getElementById('edit-due-display');
   const elEditDueDate = document.getElementById('edit-due-date');
   const elEditDueClear = document.getElementById('edit-due-clear');
   const elEditTextarea = document.getElementById('edit-textarea');
   const elEditCancelBtn = document.getElementById('edit-cancel-btn');
 
-  // 同期モーダル要素
+  // 同期モーダル
   const elSyncDialog = document.getElementById('sync-dialog');
   const elSyncCloseBtn = document.getElementById('sync-close-btn');
   const elSyncCancelBtn = document.getElementById('sync-cancel-btn');
@@ -94,18 +158,36 @@
   const elSyncImportError = document.getElementById('sync-import-error');
   const elSyncImportBtn = document.getElementById('sync-import-btn');
 
+  // トースト
   const elToast = document.getElementById('toast');
   const elToastMsg = document.getElementById('toast-message');
   const elToastUndoBtn = document.getElementById('toast-undo-btn');
 
-  // 初期化
-  renderCategoryControls();
-  renderInputPriorityChips();
-  updateInputDueUI();
-  renderMemos();
+  // --- 初期化 ---
+  normalizeAllOrders();
+  renderAll();
   registerServiceWorker();
 
-  // --- イベントリスナー ---
+  // 日付またぎ（午前4時）復帰時に自動再描画
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) renderAll();
+  });
+  window.addEventListener('focus', () => renderAll());
+
+  // --- タブ切替 ---
+
+  elTabTasks.addEventListener('click', () => switchTab('tasks'));
+  elTabRoutines.addEventListener('click', () => switchTab('routines'));
+
+  function switchTab(tab) {
+    if (activeTab === tab) return;
+    activeTab = tab;
+    elDueQuickBar.hidden = true;
+    elDueToggleBtn.setAttribute('aria-expanded', 'false');
+    renderAll();
+  }
+
+  // --- 締切入力イベント ---
 
   elDueToggleBtn.addEventListener('click', () => {
     const isHidden = elDueQuickBar.hidden;
@@ -139,41 +221,73 @@
     elDueToggleBtn.setAttribute('aria-expanded', 'false');
   });
 
+  // --- カテゴリ追加・削除・変更 ---
+
   elInputCategory.addEventListener('change', (e) => {
-    selectedInputCategory = e.target.value;
-    localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    if (activeTab === 'tasks') {
+      selectedInputCategory = e.target.value;
+      localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    } else {
+      selectedInputRoutineCategory = e.target.value;
+      localStorage.setItem(STORAGE_KEYS.lastRoutineCategory, selectedInputRoutineCategory);
+    }
     updateDeleteCategoryBtn();
   });
 
   elAddCategoryBtn.addEventListener('click', () => {
-    const name = prompt('追加するカテゴリ名を入力（例：仕事、学習、買い物）');
+    const isTask = activeTab === 'tasks';
+    const example = isTask ? '例：仕事、学習、買い物' : '例：朝、夜、勉強';
+    const name = prompt(`追加するカテゴリ名を入力（${example}）`);
     if (!name) return;
     const trimmed = name.trim();
     if (!trimmed) return;
-    if (!categories.includes(trimmed)) {
-      categories.push(trimmed);
-      saveJSON(STORAGE_KEYS.categories, categories);
+
+    if (isTask) {
+      if (!categories.includes(trimmed)) {
+        categories.push(trimmed);
+        saveJSON(STORAGE_KEYS.categories, categories);
+      }
+      selectedInputCategory = trimmed;
+      localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    } else {
+      if (!routineCategories.includes(trimmed)) {
+        routineCategories.push(trimmed);
+        saveJSON(STORAGE_KEYS.routineCategories, routineCategories);
+      }
+      selectedInputRoutineCategory = trimmed;
+      localStorage.setItem(STORAGE_KEYS.lastRoutineCategory, selectedInputRoutineCategory);
     }
-    selectedInputCategory = trimmed;
-    localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
-    renderCategoryControls();
+    renderAll();
   });
 
   elDelCategoryBtn.addEventListener('click', () => {
-    if (categories.length <= 1) return;
-    const target = selectedInputCategory;
-    if (!confirm(`カテゴリ「${target}」を削除しますか？\n（既存のタスクは残ります）`)) return;
+    const isTask = activeTab === 'tasks';
+    const catList = isTask ? categories : routineCategories;
+    if (catList.length <= 1) return;
 
-    categories = categories.filter((c) => c !== target);
-    saveJSON(STORAGE_KEYS.categories, categories);
-    selectedFilterCategories.delete(target);
-    selectedInputCategory = categories[0];
-    localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+    const target = isTask ? selectedInputCategory : selectedInputRoutineCategory;
+    const itemWord = isTask ? 'タスク' : '日課';
+    if (!confirm(`カテゴリ「${target}」を削除しますか？\n（既存の${itemWord}は残ります）`)) return;
 
-    syncInputCategoryWithFilter();
-    renderCategoryControls();
-    renderMemos();
+    if (isTask) {
+      categories = categories.filter((c) => c !== target);
+      saveJSON(STORAGE_KEYS.categories, categories);
+      selectedFilterCategories.delete(target);
+      selectedInputCategory = categories[0];
+      localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
+      syncInputCategoryWithFilter();
+    } else {
+      routineCategories = routineCategories.filter((c) => c !== target);
+      saveJSON(STORAGE_KEYS.routineCategories, routineCategories);
+      selectedFilterRoutineCategories.delete(target);
+      selectedInputRoutineCategory = routineCategories[0];
+      localStorage.setItem(STORAGE_KEYS.lastRoutineCategory, selectedInputRoutineCategory);
+      syncInputRoutineCategoryWithFilter();
+    }
+    renderAll();
   });
+
+  // --- 新規追加フォーム ---
 
   elMemoInput.addEventListener('input', () => {
     autoResize(elMemoInput);
@@ -185,25 +299,32 @@
     const text = elMemoInput.value.trim();
     if (!text) return;
 
-    const minOrder = memos.reduce((min, m) => Math.min(min, m.order ?? 0), 0);
+    if (activeTab === 'tasks') {
+      addNewTask(text);
+    } else {
+      addNewRoutine(text);
+    }
 
+    elMemoInput.value = '';
+    elMemoInput.style.height = 'auto';
+    elSubmitBtn.disabled = true;
+  });
+
+  function addNewTask(text) {
     const newMemo = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      id: generateId(),
       text,
       dept: selectedInputCategory,
       priority: selectedInputPriority,
       dueDate: selectedInputDueDate,
       done: false,
-      order: minOrder - 1,
+      order: 0,
       createdAt: Date.now(),
     };
 
-    memos.unshift(newMemo);
+    // 手動並び順を尊重しつつ、新規追加時のみ同じ優先順位のグループ先頭付近へ差し込む
+    insertTaskByPriorityPosition(newMemo);
     saveMemos();
-
-    elMemoInput.value = '';
-    elMemoInput.style.height = 'auto';
-    elSubmitBtn.disabled = true;
 
     selectedInputDueDate = null;
     updateInputDueUI();
@@ -212,24 +333,53 @@
 
     if (selectedFilterCategories.size > 0 && !selectedFilterCategories.has(newMemo.dept)) {
       selectedFilterCategories.add(newMemo.dept);
-      renderFilterCategoryChips();
     }
 
-    renderMemos();
-  });
+    renderAll();
+  }
+
+  function addNewRoutine(text) {
+    const newRoutine = {
+      id: generateId(),
+      text,
+      category: selectedInputRoutineCategory,
+      frequency: { type: 'daily' },
+      lastCompletedLogicalDate: null,
+      order: -1,
+      createdAt: Date.now(),
+    };
+
+    routines.unshift(newRoutine);
+    normalizeRoutineOrders();
+    saveRoutines();
+
+    if (selectedFilterRoutineCategories.size > 0 && !selectedFilterRoutineCategories.has(newRoutine.category)) {
+      selectedFilterRoutineCategories.add(newRoutine.category);
+    }
+    if (selectedRoutineStatus === 'done') {
+      selectedRoutineStatus = 'ALL';
+    }
+
+    renderAll();
+  }
+
+  // --- 一括消去 ---
 
   elClearDoneBtn.addEventListener('click', () => {
+    if (activeTab !== 'tasks') return;
     const doneCount = memos.filter((m) => m.done).length;
     if (doneCount === 0) return;
 
     saveUndoSnapshot();
     memos = memos.filter((m) => !m.done);
+    normalizeMemoOrders();
     saveMemos();
-    renderMemos();
+    renderAll();
     showToast(`完了済み ${doneCount}件を消去しました`, true);
   });
 
-  // 編集画面の締切イベント
+  // --- 編集ダイアログ ---
+
   elEditDialog.querySelectorAll('[data-edit-offset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const offset = Number(btn.dataset.editOffset);
@@ -251,29 +401,39 @@
   });
 
   elEditCancelBtn.addEventListener('click', () => {
-    editingMemoId = null;
+    editingItemId = null;
     elEditDialog.close();
   });
 
   elEditForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const updated = elEditTextarea.value.trim();
-    if (editingMemoId && updated) {
-      const target = memos.find((m) => m.id === editingMemoId);
-      if (target) {
-        target.text = updated;
-        target.dept = elEditCategory.value;
-        target.priority = editingPriority;
-        target.dueDate = editingDueDate;
-        saveMemos();
-        renderMemos();
+    if (editingItemId && updated) {
+      if (editingTargetType === 'task') {
+        const target = memos.find((m) => m.id === editingItemId);
+        if (target) {
+          target.text = updated;
+          target.dept = elEditCategory.value;
+          target.priority = editingPriority;
+          target.dueDate = editingDueDate;
+          saveMemos();
+          renderAll();
+        }
+      } else {
+        const target = routines.find((r) => r.id === editingItemId);
+        if (target) {
+          target.text = updated;
+          target.category = elEditCategory.value;
+          saveRoutines();
+          renderAll();
+        }
       }
     }
-    editingMemoId = null;
+    editingItemId = null;
     elEditDialog.close();
   });
 
-  // --- 同期（書き出し・取り込み）イベント ---
+  // --- 同期モーダル ---
 
   elSyncBtn.addEventListener('click', () => {
     elSyncExportStatus.hidden = true;
@@ -289,15 +449,17 @@
   elSyncExportBtn.addEventListener('click', async () => {
     const payload = JSON.stringify({
       app: 'task-memo',
-      version: 1,
+      version: 2,
       exportedAt: Date.now(),
       categories,
       memos,
+      routineCategories,
+      routines,
     });
 
     const ok = await copyTextToClipboard(payload);
     if (ok) {
-      elSyncExportStatus.textContent = `✓ ${memos.length}件のタスクをコピーしました`;
+      elSyncExportStatus.textContent = `✓ タスク${memos.length}件・日課${routines.length}件をコピーしました`;
       elSyncExportStatus.hidden = false;
     } else {
       elSyncExportStatus.textContent = 'コピーに失敗しました。ブラウザの権限を確認してください。';
@@ -347,29 +509,32 @@
       return;
     }
 
-    if (!parsed || !Array.isArray(parsed.memos)) {
-      elSyncImportError.textContent = 'タスクデータが見つかりません。';
+    if (!parsed || (!Array.isArray(parsed.memos) && !Array.isArray(parsed.routines))) {
+      elSyncImportError.textContent = '有効なデータが見つかりません。';
       elSyncImportError.hidden = false;
       return;
     }
 
-    const importedMemos = parsed.memos
-      .filter((m) => m && typeof m.text === 'string' && m.text.trim().length > 0)
-      .map((m, idx) => sanitizeMemo(m, idx));
+    const importedMemos = Array.isArray(parsed.memos)
+      ? parsed.memos.filter((m) => m && typeof m.text === 'string' && m.text.trim().length > 0).map((m, idx) => sanitizeMemo(m, idx))
+      : [];
+
+    const importedRoutines = Array.isArray(parsed.routines)
+      ? parsed.routines.filter((r) => r && typeof r.text === 'string' && r.text.trim().length > 0).map((r, idx) => sanitizeRoutine(r, idx))
+      : [];
 
     const modeEl = elSyncDialog.querySelector('input[name="sync-mode"]:checked');
     const mode = modeEl ? modeEl.value : 'merge';
 
     saveUndoSnapshot();
 
+    // 1. タスクカテゴリの統合
     const incomingCats = Array.isArray(parsed.categories)
       ? parsed.categories.filter((c) => typeof c === 'string' && c.trim())
       : [];
     const memoCats = importedMemos.map((m) => m.dept);
     const mergedCatSet = new Set(
-      mode === 'replace'
-        ? [...incomingCats, ...memoCats]
-        : [...categories, ...incomingCats, ...memoCats]
+      mode === 'replace' ? [...incomingCats, ...memoCats] : [...categories, ...incomingCats, ...memoCats]
     );
     if (mergedCatSet.size === 0) mergedCatSet.add('一般');
     categories = Array.from(mergedCatSet);
@@ -380,12 +545,31 @@
       localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
     }
 
+    // 2. 日課カテゴリの統合
+    const incomingRoutineCats = Array.isArray(parsed.routineCategories)
+      ? parsed.routineCategories.filter((c) => typeof c === 'string' && c.trim())
+      : [];
+    const routineCats = importedRoutines.map((r) => r.category);
+    const mergedRoutineCatSet = new Set(
+      mode === 'replace'
+        ? [...incomingRoutineCats, ...routineCats]
+        : [...routineCategories, ...incomingRoutineCats, ...routineCats]
+    );
+    if (mergedRoutineCatSet.size === 0) mergedRoutineCatSet.add('毎日');
+    routineCategories = Array.from(mergedRoutineCatSet);
+    saveJSON(STORAGE_KEYS.routineCategories, routineCategories);
+
+    if (!routineCategories.includes(selectedInputRoutineCategory)) {
+      selectedInputRoutineCategory = routineCategories[0];
+      localStorage.setItem(STORAGE_KEYS.lastRoutineCategory, selectedInputRoutineCategory);
+    }
+
+    // 3. タスクの統合
     if (mode === 'replace') {
       memos = importedMemos;
     } else {
       const map = new Map(memos.map((m) => [m.id, m]));
       const newlyAdded = [];
-
       importedMemos.forEach((item) => {
         if (map.has(item.id)) {
           const existing = map.get(item.id);
@@ -398,52 +582,214 @@
           newlyAdded.push(item);
         }
       });
-
-      const minOrder = memos.reduce((min, m) => Math.min(min, m.order ?? 0), 0);
-      newlyAdded.forEach((item, idx) => {
-        item.order = minOrder - newlyAdded.length + idx;
-      });
-
       memos = [...newlyAdded, ...memos];
     }
 
+    // 4. 日課の統合（同じ論理日付なら実施済みを優先）
+    if (mode === 'replace') {
+      routines = importedRoutines;
+    } else if (importedRoutines.length > 0) {
+      const todayLogical = getLogicalDateStr();
+      const map = new Map(routines.map((r) => [r.id, r]));
+      const newlyAdded = [];
+
+      importedRoutines.forEach((item) => {
+        if (map.has(item.id)) {
+          const existing = map.get(item.id);
+          existing.text = item.text;
+          existing.category = item.category;
+          existing.frequency = item.frequency;
+          if (
+            existing.lastCompletedLogicalDate === todayLogical ||
+            item.lastCompletedLogicalDate === todayLogical
+          ) {
+            existing.lastCompletedLogicalDate = todayLogical;
+          } else {
+            existing.lastCompletedLogicalDate = item.lastCompletedLogicalDate || existing.lastCompletedLogicalDate;
+          }
+        } else {
+          newlyAdded.push(item);
+        }
+      });
+      routines = [...newlyAdded, ...routines];
+    }
+
+    normalizeAllOrders();
     saveMemos();
+    saveRoutines();
     syncInputCategoryWithFilter();
-    renderCategoryControls();
-    renderMemos();
+    syncInputRoutineCategoryWithFilter();
+    renderAll();
     elSyncDialog.close();
 
     const label = mode === 'replace' ? '上書き' : '取り込み';
-    showToast(`${importedMemos.length}件を${label}しました`, true);
+    showToast(`タスク${importedMemos.length}件・日課${importedRoutines.length}件を${label}しました`, true);
   });
+
+  // --- Undoトースト ---
 
   elToastUndoBtn.addEventListener('click', () => {
     if (!undoBackup) return;
     memos = undoBackup.memos;
     categories = undoBackup.categories;
+    routines = undoBackup.routines;
+    routineCategories = undoBackup.routineCategories;
     undoBackup = null;
+
     saveMemos();
     saveJSON(STORAGE_KEYS.categories, categories);
+    saveRoutines();
+    saveJSON(STORAGE_KEYS.routineCategories, routineCategories);
+
     if (!categories.includes(selectedInputCategory)) {
       selectedInputCategory = categories[0];
       localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
     }
-    renderCategoryControls();
-    renderMemos();
+    if (!routineCategories.includes(selectedInputRoutineCategory)) {
+      selectedInputRoutineCategory = routineCategories[0];
+      localStorage.setItem(STORAGE_KEYS.lastRoutineCategory, selectedInputRoutineCategory);
+    }
+
+    renderAll();
     hideToast();
   });
 
-  // --- UI更新ヘルパー ---
+  // --- 順序管理（手動の並び順を最優先） ---
+
+  function getPriorityRank(id) {
+    const found = PRIORITIES.find((p) => p.id === id);
+    return found ? found.rank : 2;
+  }
+
+  function compareMemos(a, b) {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return (a.order ?? 0) - (b.order ?? 0);
+  }
+
+  function compareRoutines(a, b) {
+    const logicalToday = getLogicalDateStr();
+    const aDone = isRoutineDoneOnDate(a, logicalToday);
+    const bDone = isRoutineDoneOnDate(b, logicalToday);
+    if (aDone !== bDone) return aDone ? 1 : -1;
+    return (a.order ?? 0) - (b.order ?? 0);
+  }
+
+  function normalizeMemoOrders() {
+    memos.sort(compareMemos);
+    memos.forEach((m, idx) => {
+      m.order = idx;
+    });
+  }
+
+  function normalizeRoutineOrders() {
+    routines.sort(compareRoutines);
+    routines.forEach((r, idx) => {
+      r.order = idx;
+    });
+  }
+
+  function normalizeAllOrders() {
+    normalizeMemoOrders();
+    normalizeRoutineOrders();
+  }
+
+  function insertTaskByPriorityPosition(newMemo) {
+    normalizeMemoOrders();
+    const targetRank = getPriorityRank(newMemo.priority);
+
+    // 同じ優先順位があればそのグループの先頭に、なければ自分より低い優先順位の最初のタスクの直前に挿入
+    let insertIdx = memos.findIndex((m) => !m.done && getPriorityRank(m.priority) === targetRank);
+    if (insertIdx === -1) {
+      insertIdx = memos.findIndex((m) => !m.done && getPriorityRank(m.priority) > targetRank);
+    }
+    if (insertIdx === -1) {
+      insertIdx = memos.findIndex((m) => m.done);
+    }
+    if (insertIdx === -1) {
+      insertIdx = memos.length;
+    }
+
+    memos.splice(insertIdx, 0, newMemo);
+    memos.forEach((m, idx) => {
+      m.order = idx;
+    });
+  }
+
+  // --- 全体描画 ---
+
+  function renderAll() {
+    const isTask = activeTab === 'tasks';
+    const logicalToday = getLogicalDateStr();
+
+    // タブ状態とバッジ更新
+    elTabTasks.classList.toggle('active', isTask);
+    elTabTasks.setAttribute('aria-selected', String(isTask));
+    elTabRoutines.classList.toggle('active', !isTask);
+    elTabRoutines.setAttribute('aria-selected', String(!isTask));
+
+    const undoneTasks = memos.filter((m) => !m.done).length;
+    const activeRoutines = routines.filter((r) => isRoutineActiveOnDate(r, logicalToday));
+    const undoneRoutines = activeRoutines.filter((r) => !isRoutineDoneOnDate(r, logicalToday)).length;
+
+    elTabTasksCount.textContent = undoneTasks;
+    elTabRoutinesCount.textContent = undoneRoutines;
+    elCount.textContent = isTask ? undoneTasks : undoneRoutines;
+
+    // フィルター領域切替
+    elTaskFilters.hidden = !isTask;
+    elRoutineFilters.hidden = isTask;
+
+    // 下部入力エリア切替
+    elDueToggleBtn.hidden = !isTask;
+    elInputPriority.hidden = !isTask;
+    elMemoInput.placeholder = isTask ? 'タスクを入力' : '毎日の日課を入力';
+
+    if (isTask) {
+      renderTaskCategoryFilterChips();
+      renderComposerCategorySelect(categories, selectedInputCategory);
+      renderInputPriorityChips();
+      updateInputDueUI();
+      renderTaskList();
+    } else {
+      elClearDoneBtn.hidden = true;
+      renderRoutineStatusChips();
+      renderRoutineCategoryFilterChips();
+      renderComposerCategorySelect(routineCategories, selectedInputRoutineCategory);
+      renderRoutineList(logicalToday);
+    }
+  }
+
+  function renderComposerCategorySelect(catList, selectedVal) {
+    elInputCategory.innerHTML = '';
+    catList.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      elInputCategory.appendChild(opt);
+    });
+    elInputCategory.value = selectedVal;
+    updateDeleteCategoryBtn();
+  }
+
+  function updateDeleteCategoryBtn() {
+    const catList = activeTab === 'tasks' ? categories : routineCategories;
+    elDelCategoryBtn.disabled = catList.length <= 1;
+  }
 
   function syncInputCategoryWithFilter() {
     if (selectedFilterCategories.size !== 1) return;
     const [onlyCat] = selectedFilterCategories;
     if (!categories.includes(onlyCat)) return;
-
     selectedInputCategory = onlyCat;
     localStorage.setItem(STORAGE_KEYS.lastCategory, selectedInputCategory);
-    elInputCategory.value = selectedInputCategory;
-    updateDeleteCategoryBtn();
+  }
+
+  function syncInputRoutineCategoryWithFilter() {
+    if (selectedFilterRoutineCategories.size !== 1) return;
+    const [onlyCat] = selectedFilterRoutineCategories;
+    if (!routineCategories.includes(onlyCat)) return;
+    selectedInputRoutineCategory = onlyCat;
+    localStorage.setItem(STORAGE_KEYS.lastRoutineCategory, selectedInputRoutineCategory);
   }
 
   function updateInputDueUI() {
@@ -472,27 +818,9 @@
     }
   }
 
-  // --- 描画関数 ---
+  // --- タスク描画 ---
 
-  function renderCategoryControls() {
-    renderFilterCategoryChips();
-
-    elInputCategory.innerHTML = '';
-    categories.forEach((c) => {
-      const opt = document.createElement('option');
-      opt.value = c;
-      opt.textContent = c;
-      elInputCategory.appendChild(opt);
-    });
-    elInputCategory.value = selectedInputCategory;
-    updateDeleteCategoryBtn();
-  }
-
-  function updateDeleteCategoryBtn() {
-    elDelCategoryBtn.disabled = categories.length <= 1;
-  }
-
-  function renderFilterCategoryChips() {
+  function renderTaskCategoryFilterChips() {
     elFilterCategory.innerHTML = '';
 
     const allBtn = document.createElement('button');
@@ -501,8 +829,7 @@
     allBtn.textContent = 'すべて';
     allBtn.addEventListener('click', () => {
       selectedFilterCategories.clear();
-      renderFilterCategoryChips();
-      renderMemos();
+      renderAll();
     });
     elFilterCategory.appendChild(allBtn);
 
@@ -523,8 +850,7 @@
           selectedFilterCategories.add(cat);
         }
         syncInputCategoryWithFilter();
-        renderFilterCategoryChips();
-        renderMemos();
+        renderAll();
       });
       elFilterCategory.appendChild(btn);
     });
@@ -562,19 +888,7 @@
     });
   }
 
-  function getPriorityRank(id) {
-    const found = PRIORITIES.find((p) => p.id === id);
-    return found ? found.rank : 2;
-  }
-
-  function compareMemos(a, b) {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    const rankDiff = getPriorityRank(a.priority) - getPriorityRank(b.priority);
-    if (rankDiff !== 0) return rankDiff;
-    return (a.order ?? 0) - (b.order ?? 0);
-  }
-
-  function renderMemos() {
+  function renderTaskList() {
     memos.sort(compareMemos);
 
     const filtered = memos.filter((m) => {
@@ -582,12 +896,12 @@
       return selectedFilterCategories.has(m.dept);
     });
 
-    const undoneTotal = memos.filter((m) => !m.done).length;
-    const doneTotal = memos.length - undoneTotal;
-    elCount.textContent = undoneTotal;
+    const doneTotal = memos.filter((m) => m.done).length;
     elClearDoneBtn.hidden = doneTotal === 0;
 
     elMemoList.innerHTML = '';
+    elEmptyTitle.textContent = 'タスクはありません';
+    elEmptySub.textContent = '下の入力欄から素早く追加できます';
     elEmptyState.hidden = filtered.length > 0;
 
     filtered.forEach((memo) => {
@@ -600,11 +914,11 @@
       checkBtn.className = 'check-btn';
       checkBtn.setAttribute('aria-label', memo.done ? '未完了に戻す' : '完了にする');
       checkBtn.textContent = memo.done ? '✓' : '';
-      checkBtn.addEventListener('click', () => toggleDone(memo.id));
+      checkBtn.addEventListener('click', () => toggleTaskDone(memo.id));
 
       const body = document.createElement('div');
       body.className = 'memo-body';
-      body.addEventListener('click', () => openEdit(memo));
+      body.addEventListener('click', () => openEditTask(memo));
 
       const meta = document.createElement('div');
       meta.className = 'memo-meta';
@@ -642,14 +956,14 @@
       handle.className = 'drag-handle';
       handle.setAttribute('aria-label', 'ドラッグして並べ替え');
       handle.textContent = '⋮⋮';
-      attachDragHandler(handle, li, memo.id);
+      attachDragHandler(handle, li);
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'delete-btn';
       delBtn.setAttribute('aria-label', '消去');
       delBtn.textContent = '×';
-      delBtn.addEventListener('click', () => deleteMemo(memo.id));
+      delBtn.addEventListener('click', () => deleteTask(memo.id));
 
       actions.append(handle, delBtn);
       li.append(checkBtn, body, actions);
@@ -657,107 +971,291 @@
     });
   }
 
-  // --- 手動並べ替え（タッチ＆マウス対応） ---
+  // --- 日課描画 ---
 
-  function attachDragHandler(handle, li, memoId) {
+  function renderRoutineStatusChips() {
+    elFilterRoutineStatus.innerHTML = '';
+    ROUTINE_STATUS_OPTIONS.forEach((st) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip status-chip' + (selectedRoutineStatus === st.id ? ' active' : '');
+      btn.dataset.status = st.id;
+      btn.textContent = st.label;
+      btn.addEventListener('click', () => {
+        selectedRoutineStatus = st.id;
+        renderAll();
+      });
+      elFilterRoutineStatus.appendChild(btn);
+    });
+  }
+
+  function renderRoutineCategoryFilterChips() {
+    elFilterRoutineCategory.innerHTML = '';
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'chip' + (selectedFilterRoutineCategories.size === 0 ? ' active' : '');
+    allBtn.textContent = 'すべて';
+    allBtn.addEventListener('click', () => {
+      selectedFilterRoutineCategories.clear();
+      renderAll();
+    });
+    elFilterRoutineCategory.appendChild(allBtn);
+
+    const itemCats = Array.from(new Set(routines.map((r) => r.category).filter(Boolean)));
+    const allCats = [...routineCategories, ...itemCats.filter((c) => !routineCategories.includes(c))];
+
+    allCats.forEach((cat) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSelected = selectedFilterRoutineCategories.has(cat);
+      btn.className = 'chip' + (isSelected ? ' active' : '');
+      btn.textContent = cat;
+      btn.setAttribute('aria-pressed', String(isSelected));
+      btn.addEventListener('click', () => {
+        if (selectedFilterRoutineCategories.has(cat)) {
+          selectedFilterRoutineCategories.delete(cat);
+        } else {
+          selectedFilterRoutineCategories.add(cat);
+        }
+        syncInputRoutineCategoryWithFilter();
+        renderAll();
+      });
+      elFilterRoutineCategory.appendChild(btn);
+    });
+  }
+
+  function renderRoutineList(logicalToday) {
+    routines.sort(compareRoutines);
+
+    const filtered = routines.filter((r) => {
+      if (!isRoutineActiveOnDate(r, logicalToday)) return false;
+      const isDone = isRoutineDoneOnDate(r, logicalToday);
+      if (selectedRoutineStatus === 'undone' && isDone) return false;
+      if (selectedRoutineStatus === 'done' && !isDone) return false;
+      if (selectedFilterRoutineCategories.size > 0 && !selectedFilterRoutineCategories.has(r.category)) {
+        return false;
+      }
+      return true;
+    });
+
+    elMemoList.innerHTML = '';
+    elEmptyTitle.textContent = '日課はありません';
+    elEmptySub.textContent = '毎日やることを下の入力欄から登録できます（午前4時リセット）';
+    elEmptyState.hidden = filtered.length > 0;
+
+    filtered.forEach((routine) => {
+      const isDone = isRoutineDoneOnDate(routine, logicalToday);
+      const li = document.createElement('li');
+      li.className = 'memo-card routine-card' + (isDone ? ' done' : '');
+      li.dataset.id = routine.id;
+
+      const checkBtn = document.createElement('button');
+      checkBtn.type = 'button';
+      checkBtn.className = 'check-btn';
+      checkBtn.setAttribute('aria-label', isDone ? '未実施に戻す' : '実施済みにする');
+      checkBtn.textContent = isDone ? '✓' : '';
+      checkBtn.addEventListener('click', () => toggleRoutineDone(routine.id));
+
+      const body = document.createElement('div');
+      body.className = 'memo-body';
+      body.addEventListener('click', () => openEditRoutine(routine));
+
+      const meta = document.createElement('div');
+      meta.className = 'memo-meta';
+
+      const catBadge = document.createElement('span');
+      catBadge.className = 'badge cat';
+      catBadge.textContent = routine.category;
+
+      const statusBadge = document.createElement('span');
+      statusBadge.className = isDone ? 'badge routine-done' : 'badge routine-undone';
+      statusBadge.textContent = isDone ? '実施済み' : '未実施';
+
+      meta.append(catBadge, statusBadge);
+
+      const textP = document.createElement('p');
+      textP.className = 'memo-text';
+      textP.textContent = routine.text;
+
+      body.append(meta, textP);
+
+      const actions = document.createElement('div');
+      actions.className = 'card-actions';
+
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'drag-handle';
+      handle.setAttribute('aria-label', 'ドラッグして並べ替え');
+      handle.textContent = '⋮⋮';
+      attachDragHandler(handle, li);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'delete-btn';
+      delBtn.setAttribute('aria-label', '消去');
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => deleteRoutine(routine.id));
+
+      actions.append(handle, delBtn);
+      li.append(checkBtn, body, actions);
+      elMemoList.appendChild(li);
+    });
+  }
+
+  // --- 手動並べ替え（iOS Safari対応・優先順位は変更しない） ---
+
+  function attachDragHandler(handle, li) {
     handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
       e.preventDefault();
-      handle.setPointerCapture(e.pointerId);
+      e.stopPropagation();
+
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {
+        // 一部ブラウザ対策
+      }
+
       li.classList.add('dragging');
+      elMainArea.classList.add('drag-locking');
 
-      const onPointerMove = (moveEvent) => {
-        const y = moveEvent.clientY;
+      const updatePosition = (clientY) => {
         const cards = Array.from(elMemoList.querySelectorAll('.memo-card'));
-
         for (const card of cards) {
           if (card === li) continue;
           const rect = card.getBoundingClientRect();
           const midY = rect.top + rect.height / 2;
 
-          if (y < midY && li.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_PRECEDING) {
+          if (clientY < midY && li.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_PRECEDING) {
             elMemoList.insertBefore(li, card);
             break;
-          } else if (y > midY && li.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) {
+          } else if (clientY > midY && li.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) {
             elMemoList.insertBefore(li, card.nextSibling);
             break;
           }
         }
       };
 
-      const onPointerUp = () => {
-        handle.removeEventListener('pointermove', onPointerMove);
-        handle.removeEventListener('pointerup', onPointerUp);
-        handle.removeEventListener('pointercancel', onPointerUp);
-        li.classList.remove('dragging');
-        commitDomOrder(memoId);
+      const onPointerMove = (moveEvent) => {
+        moveEvent.preventDefault();
+        updatePosition(moveEvent.clientY);
       };
 
-      handle.addEventListener('pointermove', onPointerMove);
-      handle.addEventListener('pointerup', onPointerUp);
-      handle.addEventListener('pointercancel', onPointerUp);
+      const onPointerUp = () => {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        li.classList.remove('dragging');
+        elMainArea.classList.remove('drag-locking');
+        commitDomOrder();
+      };
+
+      window.addEventListener('pointermove', onPointerMove, { passive: false });
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
     });
   }
 
-  function commitDomOrder(draggedId) {
+  function commitDomOrder() {
     const domIds = Array.from(elMemoList.querySelectorAll('.memo-card')).map((el) => el.dataset.id);
-    const draggedIndex = domIds.indexOf(draggedId);
-    const draggedMemo = memos.find((m) => m.id === draggedId);
+    if (domIds.length === 0) return;
 
-    if (draggedMemo && draggedIndex !== -1) {
-      const prevMemo = draggedIndex > 0 ? memos.find((m) => m.id === domIds[draggedIndex - 1]) : null;
-      const nextMemo = draggedIndex < domIds.length - 1 ? memos.find((m) => m.id === domIds[draggedIndex + 1]) : null;
+    if (activeTab === 'tasks') {
+      // 表示中スロットの位置にドラッグ後のDOM順序をそのまま当てはめる（priorityは一切変更しない）
+      const visibleSet = new Set(domIds);
+      const slotIndices = [];
+      memos.forEach((m, idx) => {
+        if (visibleSet.has(m.id)) slotIndices.push(idx);
+      });
 
-      if (prevMemo && prevMemo.done === draggedMemo.done) {
-        draggedMemo.priority = prevMemo.priority;
-      } else if (nextMemo && nextMemo.done === draggedMemo.done) {
-        draggedMemo.priority = nextMemo.priority;
-      }
+      const updatedList = [...memos];
+      domIds.forEach((id, i) => {
+        const found = memos.find((m) => m.id === id);
+        if (found && slotIndices[i] !== undefined) {
+          updatedList[slotIndices[i]] = found;
+        }
+      });
+
+      updatedList.forEach((m, idx) => {
+        m.order = idx;
+      });
+      memos = updatedList;
+      saveMemos();
+      renderAll();
+    } else {
+      const visibleSet = new Set(domIds);
+      const slotIndices = [];
+      routines.forEach((r, idx) => {
+        if (visibleSet.has(r.id)) slotIndices.push(idx);
+      });
+
+      const updatedList = [...routines];
+      domIds.forEach((id, i) => {
+        const found = routines.find((r) => r.id === id);
+        if (found && slotIndices[i] !== undefined) {
+          updatedList[slotIndices[i]] = found;
+        }
+      });
+
+      updatedList.forEach((r, idx) => {
+        r.order = idx;
+      });
+      routines = updatedList;
+      saveRoutines();
+      renderAll();
     }
-
-    const visibleSet = new Set(domIds);
-    const currentPositions = [];
-    memos.forEach((m, idx) => {
-      if (visibleSet.has(m.id)) currentPositions.push(idx);
-    });
-
-    const newMemos = [...memos];
-    domIds.forEach((id, i) => {
-      const target = memos.find((m) => m.id === id);
-      if (target) newMemos[currentPositions[i]] = target;
-    });
-
-    newMemos.forEach((m, idx) => {
-      m.order = idx;
-    });
-
-    memos = newMemos;
-    saveMemos();
-    renderMemos();
   }
 
-  // --- 操作ロジック ---
+  // --- 個別操作ロジック ---
 
-  function toggleDone(id) {
+  function toggleTaskDone(id) {
     const target = memos.find((m) => m.id === id);
     if (!target) return;
     target.done = !target.done;
+    normalizeMemoOrders();
     saveMemos();
-    renderMemos();
+    renderAll();
   }
 
-  function deleteMemo(id) {
+  function deleteTask(id) {
     saveUndoSnapshot();
     memos = memos.filter((m) => m.id !== id);
+    normalizeMemoOrders();
     saveMemos();
-    renderCategoryControls();
-    renderMemos();
+    renderAll();
     showToast('タスクを消去しました', true);
   }
 
-  function openEdit(memo) {
-    editingMemoId = memo.id;
+  function toggleRoutineDone(id) {
+    const target = routines.find((r) => r.id === id);
+    if (!target) return;
+    const logicalToday = getLogicalDateStr();
+    const currentlyDone = isRoutineDoneOnDate(target, logicalToday);
+    target.lastCompletedLogicalDate = currentlyDone ? null : logicalToday;
+    normalizeRoutineOrders();
+    saveRoutines();
+    renderAll();
+  }
+
+  function deleteRoutine(id) {
+    saveUndoSnapshot();
+    routines = routines.filter((r) => r.id !== id);
+    normalizeRoutineOrders();
+    saveRoutines();
+    renderAll();
+    showToast('日課を消去しました', true);
+  }
+
+  function openEditTask(memo) {
+    editingTargetType = 'task';
+    editingItemId = memo.id;
     editingPriority = memo.priority || 'medium';
     editingDueDate = memo.dueDate || null;
+
+    elEditDialogTitle.textContent = 'タスクを編集';
+    elEditPriority.hidden = false;
+    elEditDueRow.hidden = false;
 
     elEditCategory.innerHTML = '';
     const catOptions = categories.includes(memo.dept) ? categories : [memo.dept, ...categories];
@@ -774,10 +1272,39 @@
 
     elEditTextarea.value = memo.text;
     elEditDialog.showModal();
+    focusTextareaEnd(elEditTextarea);
+  }
+
+  function openEditRoutine(routine) {
+    editingTargetType = 'routine';
+    editingItemId = routine.id;
+
+    elEditDialogTitle.textContent = '日課を編集';
+    elEditPriority.hidden = true;
+    elEditDueRow.hidden = true;
+
+    elEditCategory.innerHTML = '';
+    const catOptions = routineCategories.includes(routine.category)
+      ? routineCategories
+      : [routine.category, ...routineCategories];
+    catOptions.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      elEditCategory.appendChild(opt);
+    });
+    elEditCategory.value = routine.category;
+
+    elEditTextarea.value = routine.text;
+    elEditDialog.showModal();
+    focusTextareaEnd(elEditTextarea);
+  }
+
+  function focusTextareaEnd(textarea) {
     requestAnimationFrame(() => {
-      elEditTextarea.focus();
-      const len = elEditTextarea.value.length;
-      elEditTextarea.setSelectionRange(len, len);
+      textarea.focus();
+      const len = textarea.value.length;
+      textarea.setSelectionRange(len, len);
     });
   }
 
@@ -785,35 +1312,12 @@
     undoBackup = {
       memos: JSON.parse(JSON.stringify(memos)),
       categories: [...categories],
+      routines: JSON.parse(JSON.stringify(routines)),
+      routineCategories: [...routineCategories],
     };
   }
 
-  async function copyTextToClipboard(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        // フォールバックへ
-      }
-    }
-    try {
-      const temp = document.createElement('textarea');
-      temp.value = text;
-      temp.style.position = 'fixed';
-      temp.style.opacity = '0';
-      document.body.appendChild(temp);
-      temp.focus();
-      temp.select();
-      const succeeded = document.execCommand('copy');
-      document.body.removeChild(temp);
-      return succeeded;
-    } catch {
-      return false;
-    }
-  }
-
-  // --- 日付ユーティリティ ---
+  // --- 日付・論理日付ユーティリティ ---
 
   function toLocalDateStr(date) {
     const y = date.getFullYear();
@@ -825,6 +1329,23 @@
   function parseLocalDate(dateStr) {
     const [y, m, d] = dateStr.split('-').map(Number);
     return new Date(y, m - 1, d);
+  }
+
+  // 午前4時を1日の切り替わりとした論理日付を返す
+  function getLogicalDateStr(date = new Date()) {
+    const shifted = new Date(date.getTime() - RESET_HOUR * 60 * 60 * 1000);
+    return toLocalDateStr(shifted);
+  }
+
+  function isRoutineActiveOnDate(routine, logicalDate = getLogicalDateStr()) {
+    const freq = routine.frequency || { type: 'daily' };
+    if (freq.type === 'daily') return true;
+    // 将来的に曜日指定や間隔指定を追加する際の拡張ポイント
+    return true;
+  }
+
+  function isRoutineDoneOnDate(routine, logicalDate = getLogicalDateStr()) {
+    return routine.lastCompletedLogicalDate === logicalDate;
   }
 
   function getOffsetDateStr(offsetDays) {
@@ -868,6 +1389,35 @@
 
   // --- 汎用ユーティリティ ---
 
+  function generateId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // フォールバックへ
+      }
+    }
+    try {
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.focus();
+      temp.select();
+      const succeeded = document.execCommand('copy');
+      document.body.removeChild(temp);
+      return succeeded;
+    } catch {
+      return false;
+    }
+  }
+
   function autoResize(el) {
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 140) + 'px';
@@ -901,6 +1451,10 @@
 
   function saveMemos() {
     saveJSON(STORAGE_KEYS.memos, memos);
+  }
+
+  function saveRoutines() {
+    saveJSON(STORAGE_KEYS.routines, routines);
   }
 
   function registerServiceWorker() {
