@@ -15,7 +15,7 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- 上部：ヘッダー＆カテゴリ複数選択フィルター -->
+    <!-- 上部：ヘッダー＆タブ＆フィルター -->
     <header class="header">
       <div class="header-top">
         <h1 class="app-title">タスクメモ <span id="memo-count" class="count-badge">0</span></h1>
@@ -25,21 +25,43 @@
         </div>
       </div>
 
-      <div id="filter-category" class="chip-scroll" role="group" aria-label="カテゴリで絞り込み（複数選択可）"></div>
+      <!-- モード切替タブ（タスク / 日課） -->
+      <div class="mode-tabs" role="tablist" aria-label="表示モード切替">
+        <button id="tab-tasks" class="mode-tab active" type="button" role="tab" aria-selected="true">
+          タスク <span id="tab-tasks-count" class="tab-count">0</span>
+        </button>
+        <button id="tab-routines" class="mode-tab" type="button" role="tab" aria-selected="false">
+          日課 <span id="tab-routines-count" class="tab-count">0</span>
+        </button>
+      </div>
+
+      <!-- タスク用フィルター -->
+      <div id="task-filters">
+        <div id="filter-category" class="chip-scroll" role="group" aria-label="カテゴリで絞り込み（複数選択可）"></div>
+      </div>
+
+      <!-- 日課用フィルター -->
+      <div id="routine-filters" class="routine-filters" hidden>
+        <div class="routine-status-row">
+          <div id="filter-routine-status" class="status-chips" role="group" aria-label="実施状況で絞り込み"></div>
+          <span class="reset-note">4:00リセット</span>
+        </div>
+        <div id="filter-routine-category" class="chip-scroll" role="group" aria-label="日課カテゴリで絞り込み（複数選択可）"></div>
+      </div>
     </header>
 
-    <!-- 中央：タスク一覧 -->
-    <main class="main-area">
+    <!-- 中央：一覧エリア -->
+    <main id="main-area" class="main-area">
       <ul id="memo-list" class="memo-list"></ul>
       <div id="empty-state" class="empty-state" hidden>
-        <p>タスクはありません</p>
-        <p class="empty-sub">下の入力欄から素早く追加できます</p>
+        <p id="empty-title">タスクはありません</p>
+        <p id="empty-sub" class="empty-sub">下の入力欄から素早く追加できます</p>
       </div>
     </main>
 
     <!-- 下部：片手入力エリア -->
     <footer class="composer">
-      <!-- 締切クイック選択バー（📅ボタン押下時に展開） -->
+      <!-- 締切クイック選択バー（タスクタブのみ） -->
       <div id="due-quick-bar" class="due-quick-bar" hidden>
         <button type="button" class="quick-due-btn" data-offset="0">今日</button>
         <button type="button" class="quick-due-btn" data-offset="1">明日</button>
@@ -79,17 +101,17 @@
     </footer>
   </div>
 
-  <!-- 編集用モーダル -->
+  <!-- 編集用モーダル（タスク／日課 兼用） -->
   <dialog id="edit-dialog" class="edit-dialog">
     <form id="edit-form" method="dialog">
-      <h2 class="dialog-title">タスクを編集</h2>
+      <h2 id="edit-dialog-title" class="dialog-title">タスクを編集</h2>
       <div class="edit-tags">
         <select id="edit-category" class="cat-select" aria-label="カテゴリを変更"></select>
         <div id="edit-priority" class="priority-group" role="radiogroup" aria-label="優先順位を変更"></div>
       </div>
 
-      <!-- 編集画面用：締切コントロール -->
-      <div class="edit-due-row">
+      <!-- 編集画面用：締切コントロール（タスクのみ） -->
+      <div id="edit-due-row" class="edit-due-row">
         <span class="edit-due-label">締切：<strong id="edit-due-display">なし</strong></span>
         <div class="edit-due-actions">
           <button type="button" class="quick-due-btn compact" data-edit-offset="0">今日</button>
@@ -119,9 +141,9 @@
       </div>
 
       <section class="sync-section">
-        <h3 class="sync-subtitle">1. この端末のタスクを書き出す</h3>
-        <p class="sync-desc">コピー後、もう片方の端末（iPhone / iPad）で貼り付けて取り込めます。</p>
-        <button id="sync-export-btn" class="sync-copy-btn" type="button">タスクデータをコピー</button>
+        <h3 class="sync-subtitle">1. この端末のデータを書き出す</h3>
+        <p class="sync-desc">タスクと日課をまとめてコピーします。もう片方の端末（iPhone / iPad）で貼り付けて取り込めます。</p>
+        <button id="sync-export-btn" class="sync-copy-btn" type="button">全データをコピー</button>
         <p id="sync-export-status" class="sync-status" hidden></p>
       </section>
 
